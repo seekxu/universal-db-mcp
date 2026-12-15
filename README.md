@@ -406,7 +406,8 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 | 数据库 | 包装方式 |
 | --- | --- |
-| 达梦 / MySQL / PostgreSQL | `EXPLAIN <SQL>` |
+| 达梦 | `EXPLAIN FOR <SQL>`（返回结构化计划行；达梦 Go 驱动不支持普通 `EXPLAIN` 的 Query，会报 9005 非查询SQL语句） |
+| MySQL / PostgreSQL | `EXPLAIN <SQL>` |
 | Oracle | `EXPLAIN PLAN FOR <SQL>`（执行后再查 `DBMS_XPLAN.DISPLAY()` 返回计划行） |
 | SQLite | `EXPLAIN QUERY PLAN <SQL>` |
 

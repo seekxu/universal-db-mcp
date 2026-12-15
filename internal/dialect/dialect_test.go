@@ -183,7 +183,7 @@ func TestDescribeTableSQL(t *testing.T) {
 // TestExplainSQL 校验各方言的执行计划包装。
 func TestExplainSQL(t *testing.T) {
 	cases := map[string]string{
-		"dm":       "EXPLAIN SELECT 1",
+		"dm":       "EXPLAIN FOR SELECT 1",
 		"mysql":    "EXPLAIN SELECT 1",
 		"postgres": "EXPLAIN SELECT 1",
 		"oracle":   "EXPLAIN PLAN FOR SELECT 1",

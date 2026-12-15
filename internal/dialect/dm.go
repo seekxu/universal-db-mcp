@@ -50,4 +50,6 @@ func (dmDialect) PrimaryKeySQL(_, table string) string {
 		"WHERE uc.CONSTRAINT_TYPE = 'P' AND uc.TABLE_NAME = '" + quoteSQLString(table) + "'"
 }
 
-func (dmDialect) ExplainSQL(sqlText string) string { return "EXPLAIN " + sqlText }
+// ExplainSQL 使用达梦的 EXPLAIN FOR 语法，返回结构化执行计划行（含 COST / 索引建议等）。
+// 达梦 Go 驱动不支持对普通 EXPLAIN 使用 Query（报 9005 非查询SQL语句），EXPLAIN FOR 才会返回结果集。
+func (dmDialect) ExplainSQL(sqlText string) string { return "EXPLAIN FOR " + sqlText }
