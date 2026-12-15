@@ -2,7 +2,7 @@
 package version
 
 // Value 是当前程序版本号。
-const Value = "2.6.5"
+const Value = "0.1.0"
 
 // ServerName 是 MCP 服务在 initialize 时返回的名称。
 const ServerName = "universal-db-mcp"
