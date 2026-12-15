@@ -40,10 +40,10 @@ jobs:
             archive: tar.gz
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -118,7 +118,7 @@ jobs:
           tar -czf "../universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz" bin scripts
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.goos }}-${{ matrix.goarch }}
           path: universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.archive }}
@@ -130,7 +130,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
