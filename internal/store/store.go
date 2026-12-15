@@ -168,7 +168,7 @@ func (s *Store) withConn(ctx context.Context, targetSchema string, fn func(*sql.
 	// 达梦：连接建池时通过 DSN 的 schema 参数已设置过，这里按需兜底并设置字符集。
 	// MySQL/PostgreSQL/SQLite：连接串中直接指定 database/search_path，无需额外 SET 语句。
 	if s.dialect.Name() == "dm" && targetSchema != "" {
-		cur := connCurrentSchema(conn)
+		cur := connCurrentSchema(ctx, conn)
 		if cur == "" || !strings.EqualFold(cur, targetSchema) {
 			if _, err := conn.ExecContext(ctx, setSchemaSQL(targetSchema)); err != nil {
 				return err
@@ -245,9 +245,10 @@ func parseMajorVersion(version string) int {
 }
 
 // connCurrentSchema 读取连接当前 Schema（达梦通过 SYS_CONTEXT 获取当前 Schema）。
-func connCurrentSchema(conn *sql.Conn) string {
+// 使用传入的 ctx 以便受查询超时约束。
+func connCurrentSchema(ctx context.Context, conn *sql.Conn) string {
 	var cur string
-	if err := conn.QueryRowContext(context.Background(), "SELECT SYS_CONTEXT('USERENV','CURRENT_SCHEMA') FROM DUAL").Scan(&cur); err != nil {
+	if err := conn.QueryRowContext(ctx, "SELECT SYS_CONTEXT('USERENV','CURRENT_SCHEMA') FROM DUAL").Scan(&cur); err != nil {
 		return ""
 	}
 	return cur

@@ -37,15 +37,15 @@ type VersionAware interface {
 func Get(dbType string) (Dialect, error) {
 	switch config.NormalizeDBType(dbType) {
 	case "dm":
-		return dmDialect{}, nil
+		return &dmDialect{}, nil
 	case "mysql":
-		return mysqlDialect{}, nil
+		return &mysqlDialect{}, nil
 	case "postgres":
-		return postgresDialect{}, nil
+		return &postgresDialect{}, nil
 	case "oracle":
 		return &oracleDialect{}, nil
 	case "sqlite":
-		return sqliteDialect{}, nil
+		return &sqliteDialect{}, nil
 	default:
 		return nil, fmt.Errorf("不支持的数据库类型: %s（支持 dm、mysql、postgres、oracle、sqlite）", dbType)
 	}

@@ -176,13 +176,14 @@ func (s *Server) executeSQL(ctx context.Context, req *mcp.CallToolRequest, args 
 	if args.FetchResults != nil {
 		fetch = *args.FetchResults
 	}
+	// 与 execute_sql_file 保持一致：先剥离注释再校验，避免正常 SQL 里的注释被误判为注入。
+	// 只读检查也放在剥离注释之后，避免以注释开头的 SQL 在只读模式下被误判首词类型。
+	sqlText := sqlguard.StripComments(args.SQL)
 	if s.cfg.ReadOnly {
-		if err := sqlguard.ReadOnlyError(args.SQL); err != "" {
+		if err := sqlguard.ReadOnlyError(sqlText); err != "" {
 			return toolResult(errResp(err, nil))
 		}
 	}
-	// 与 execute_sql_file 保持一致：先剥离注释再校验，避免正常 SQL 里的注释被误判为注入。
-	sqlText := sqlguard.StripComments(args.SQL)
 	if err := sqlguard.ValidateSQLSecurity(sqlText, s.guardOpts(req)); err != "" {
 		s.log.Warn("SQL 安全拦截", "reason", err, "sql", truncate(args.SQL, 200))
 		return toolResult(errResp(err, nil))
@@ -422,14 +423,24 @@ type listTablesArgs struct {
 	Schema string `json:"schema,omitempty" jsonschema:"目标 Schema（可选），不指定则使用当前 Schema"`
 }
 
+// resolveTargetSchema 解析请求的目标 Schema；不在允许范围内时返回空字符串与错误消息。
+// action 用于错误提示中的动词（如“查询”“统计”）。
+func (s *Server) resolveTargetSchema(req *mcp.CallToolRequest, requested, action string) (string, string) {
+	target := s.cfg.ResolveSchema(requested)
+	if target != "" {
+		return target, ""
+	}
+	allowed := s.store.CurrentSchema(sessionID(req))
+	if len(s.cfg.AllowedSchemas) > 0 {
+		allowed = strings.Join(s.cfg.AllowedSchemas, ", ")
+	}
+	return "", "安全性限制：禁止" + action + "非允许SCHEMA的数据。允许的SCHEMA: " + allowed
+}
+
 func (s *Server) listTables(ctx context.Context, req *mcp.CallToolRequest, args listTablesArgs) (*mcp.CallToolResult, ToolOut, error) {
-	target := s.cfg.ResolveSchema(args.Schema)
-	if target == "" {
-		allowed := s.store.CurrentSchema(sessionID(req))
-		if len(s.cfg.AllowedSchemas) > 0 {
-			allowed = strings.Join(s.cfg.AllowedSchemas, ", ")
-		}
-		return toolResult(errResp("安全性限制：禁止查询非允许SCHEMA的数据。允许的SCHEMA: "+allowed, nil))
+	target, serr := s.resolveTargetSchema(req, args.Schema, "查询")
+	if serr != "" {
+		return toolResult(errResp(serr, nil))
 	}
 	tables, err := s.store.ListTables(ctx, target)
 	if err != nil {
@@ -472,13 +483,9 @@ func (s *Server) describeTable(ctx context.Context, req *mcp.CallToolRequest, ar
 	if !validTableName(table) {
 		return toolResult(errResp("安全性限制：表名包含非法字符: "+table, nil))
 	}
-	target := s.cfg.ResolveSchema(args.Schema)
-	if target == "" {
-		allowed := s.store.CurrentSchema(sessionID(req))
-		if len(s.cfg.AllowedSchemas) > 0 {
-			allowed = strings.Join(s.cfg.AllowedSchemas, ", ")
-		}
-		return toolResult(errResp("安全性限制：禁止查询非允许SCHEMA的数据。允许的SCHEMA: "+allowed, nil))
+	target, serr := s.resolveTargetSchema(req, args.Schema, "查询")
+	if serr != "" {
+		return toolResult(errResp(serr, nil))
 	}
 	cols, err := s.store.DescribeTable(ctx, target, table)
 	if err != nil {
@@ -506,13 +513,9 @@ func (s *Server) describeTable(ctx context.Context, req *mcp.CallToolRequest, ar
 }
 
 func (s *Server) countTables(ctx context.Context, req *mcp.CallToolRequest, args listTablesArgs) (*mcp.CallToolResult, ToolOut, error) {
-	target := s.cfg.ResolveSchema(args.Schema)
-	if target == "" {
-		allowed := s.store.CurrentSchema(sessionID(req))
-		if len(s.cfg.AllowedSchemas) > 0 {
-			allowed = strings.Join(s.cfg.AllowedSchemas, ", ")
-		}
-		return toolResult(errResp("安全性限制：禁止统计非允许SCHEMA的数据。允许的SCHEMA: "+allowed, nil))
+	target, serr := s.resolveTargetSchema(req, args.Schema, "统计")
+	if serr != "" {
+		return toolResult(errResp(serr, nil))
 	}
 	count, err := s.store.CountTables(ctx, target)
 	if err != nil {

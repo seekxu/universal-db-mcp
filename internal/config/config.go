@@ -261,7 +261,7 @@ func Load() (*Config, error) {
 			cfg.Schema = schema
 		}
 		if host == "" {
-			missing = append(missing, "DB_PATH")
+			missing = append(missing, "DB_HOST（SQLite 下为数据库文件路径）")
 		}
 	default:
 		if host == "" {

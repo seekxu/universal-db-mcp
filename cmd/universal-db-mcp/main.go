@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"flag"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -20,6 +18,7 @@ import (
 
 	"github.com/seekxu/universal-db-mcp/internal/config"
 	"github.com/seekxu/universal-db-mcp/internal/daemon"
+	"github.com/seekxu/universal-db-mcp/internal/httpserver"
 	"github.com/seekxu/universal-db-mcp/internal/server"
 	"github.com/seekxu/universal-db-mcp/internal/version"
 )
@@ -52,6 +51,11 @@ func parseFlags() (transport, addr, envFile, logFile string, background bool) {
 		if err == flag.ErrHelp {
 			os.Exit(0)
 		}
+		os.Exit(2)
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "[ERROR] 不支持的位置参数: %s\n\n", strings.Join(fs.Args(), " "))
+		printUsage(os.Stderr)
 		os.Exit(2)
 	}
 	if showVersion {
@@ -198,7 +202,7 @@ func runHTTP(cfg *config.Config, svc *server.Server, mcpServer *mcp.Server, addr
 	}
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, opts)
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", authMiddleware(cfg, sessionTracker(cfg, svc, handler)))
+	mux.Handle("/mcp", httpserver.Auth(cfg.HTTPToken, httpserver.SessionTracker(time.Duration(cfg.SessionTimeout)*time.Minute, svc.ClearSession, handler)))
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -222,53 +226,4 @@ func runHTTP(cfg *config.Config, svc *server.Server, mcpServer *mcp.Server, addr
 		slog.Error("HTTP 服务启动失败", "err", err)
 		os.Exit(1)
 	}
-}
-
-// sessionTracker 记录每个 MCP 会话的最后访问时间，超过空闲超时后清理 Store 中对应的 Schema 状态，
-// 避免 HTTP 长运行时 Store.sessions 随已关闭会话持续增长。
-func sessionTracker(cfg *config.Config, svc *server.Server, next http.Handler) http.Handler {
-	timeout := time.Duration(cfg.SessionTimeout) * time.Minute
-	if timeout <= 0 {
-		return next
-	}
-	var mu sync.Mutex
-	lastSeen := map[string]time.Time{}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sid := r.Header.Get("Mcp-Session-Id")
-		if sid != "" {
-			mu.Lock()
-			lastSeen[sid] = time.Now()
-			for k, t := range lastSeen {
-				if time.Since(t) > timeout {
-					delete(lastSeen, k)
-					svc.ClearSession(k)
-				}
-			}
-			mu.Unlock()
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// authMiddleware 在配置了 DB_HTTP_TOKEN 时校验 Authorization: Bearer <token>。
-func authMiddleware(cfg *config.Config, next http.Handler) http.Handler {
-	token := cfg.HTTPToken
-	if token == "" {
-		return next
-	}
-	expected := []byte(token)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		ok := false
-		if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-			got := []byte(strings.TrimSpace(auth[7:]))
-			ok = subtle.ConstantTimeCompare(got, expected) == 1
-		}
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="universal-db-mcp"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

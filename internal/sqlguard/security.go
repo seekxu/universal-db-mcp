@@ -253,7 +253,7 @@ func outsideLiteralDanger(tokens []Token) string {
 	return ""
 }
 
-func metadataOwnerFilterError(tokens []Token, opts Options) string {
+func metadataOwnerFilterError(tokens []Token, opts Options, allowed []string) string {
 	referencesMetadata := false
 	for _, t := range tokens {
 		if t.IsIdentifier() {
@@ -266,7 +266,6 @@ func metadataOwnerFilterError(tokens []Token, opts Options) string {
 	if !referencesMetadata {
 		return ""
 	}
-	allowed := opts.allowedUpper()
 	defaultUpper := strings.ToUpper(opts.DefaultSchema)
 
 	for i, t := range tokens {
@@ -299,10 +298,9 @@ func metadataOwnerFilterError(tokens []Token, opts Options) string {
 	return ""
 }
 
-func qualifiedIdentifierError(tokens []Token, opts Options) string {
+func qualifiedIdentifierError(tokens []Token, opts Options, allowed []string) string {
 	local := collectLocalQualifiers(tokens)
 	defaultUpper := strings.ToUpper(opts.DefaultSchema)
-	allowed := opts.allowedUpper()
 	checked := map[string]struct{}{}
 
 	if len(tokens) < 3 {
@@ -389,8 +387,7 @@ func isCommentOnObjectChain(tokens []Token, i int) bool {
 // commentOnSchemaError 校验 COMMENT ON 后对象名链的 Schema 前缀是否在白名单内。
 // 例如 COMMENT ON COLUMN SCHEMA.TABLE.COLUMN 的第一段必须是允许的 Schema；
 // COMMENT ON TABLE SCHEMA.TABLE 同理。
-func commentOnSchemaError(tokens []Token, opts Options) string {
-	allowed := opts.allowedUpper()
+func commentOnSchemaError(tokens []Token, opts Options, allowed []string) string {
 	for j := 0; j+3 < len(tokens); j++ {
 		if tokens[j].Kind != TokIdent || tokens[j].Upper() != "COMMENT" {
 			continue
@@ -466,13 +463,14 @@ func ValidateSQLSecurity(sql string, opts Options) string {
 	if err := outsideLiteralDanger(tokens); err != "" {
 		return err
 	}
-	if err := metadataOwnerFilterError(tokens, opts); err != "" {
+	allowed := opts.allowedUpper()
+	if err := metadataOwnerFilterError(tokens, opts, allowed); err != "" {
 		return err
 	}
-	if err := qualifiedIdentifierError(tokens, opts); err != "" {
+	if err := qualifiedIdentifierError(tokens, opts, allowed); err != "" {
 		return err
 	}
-	if err := commentOnSchemaError(tokens, opts); err != "" {
+	if err := commentOnSchemaError(tokens, opts, allowed); err != "" {
 		return err
 	}
 	return ""
