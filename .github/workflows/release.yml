@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            archive: tar.gz
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            archive: zip
+          - os: macos-13
+            goos: darwin
+            goarch: amd64
+            archive: tar.gz
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            archive: tar.gz
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test (native)
+        if: matrix.goos == 'linux'
+        run: go test ./...
+
+      - name: Build
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            BIN=universal-db-mcp.exe
+            # windows-latest may not have gcc on PATH; try common MSYS2 locations.
+            if ! command -v gcc >/dev/null 2>&1; then
+              for p in /c/msys64/mingw64/bin /c/msys64/ucrt64/bin /c/msys64/clang64/bin; do
+                if [ -x "$p/gcc.exe" ]; then export PATH="$p:$PATH"; break; fi
+              done
+            fi
+            if command -v gcc >/dev/null 2>&1; then
+              export CGO_ENABLED=1 CC=gcc
+            else
+              echo "::warning::gcc not found; building without CGO (SQLite driver disabled)"
+              export CGO_ENABLED=0
+            fi
+          else
+            BIN=universal-db-mcp
+            export CGO_ENABLED=1
+          fi
+          mkdir -p dist/bin dist/scripts
+          go build -trimpath -ldflags "-s -w" -o "dist/bin/$BIN" ./cmd/universal-db-mcp
+          cp -r scripts/. dist/scripts/
+          find dist/scripts \( -name '*.log' -o -name '*.pid' -o -name '.env' -o -name '.env.*' \) -type f -delete
+          cp scripts/.env.example dist/scripts/.env.example
+
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -r "../universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.zip" bin scripts
+
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          tar -czf "../universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz" bin scripts
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create / update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          echo "Publishing release for tag: $TAG"
+          ls -la dist
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$REPO"
+          else
+            if [ "$REF_TYPE" = "tag" ]; then
+              gh release create "$TAG" dist/* --repo "$REPO" --title "$TAG" --generate-notes
+            else
+              # workflow_dispatch: create the tag at the current commit if it does not exist yet.
+              gh release create "$TAG" dist/* --repo "$REPO" --title "$TAG" --generate-notes --target "$SHA"
+            fi
+          fi

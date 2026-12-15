@@ -4,17 +4,17 @@
 
 ## 快速开始
 
-`bin/universal-db-mcp.exe` 为预编译的 Windows 二进制，可直接下载使用；其他平台可按下文“构建”自行编译。配置好数据库环境变量（或 `scripts/.env`）后，用 `scripts/` 下的启动脚本即可启动 stdio 或 HTTP 模式。
+推荐从 GitHub Releases 下载对应平台的压缩包（Windows / Linux / macOS），解压后即包含 `bin/`（二进制）与 `scripts/`（启动脚本），配置好数据库参数（`scripts/.env`）即可用脚本启动 stdio 或 HTTP 模式。其他方式也可按下文“构建”自行编译。
 
-> **使用脚本的前提**：脚本按相对目录结构查找二进制（`scripts/` 的上一级 `bin/` 目录下的 `universal-db-mcp.exe`）。如果要**使用提供的脚本**启动，需同时下载 `bin/universal-db-mcp.exe` 并保持目录结构：
+> **使用脚本的前提**：脚本按相对目录结构查找二进制（`scripts/` 的上一级 `bin/` 目录下的 `universal-db-mcp.exe` / `universal-db-mcp`）。如果使用提供的脚本，请下载对应平台的 Release 包并保持目录结构：
 >
 > ```
 > <任意目录>/
-> ├── bin/universal-db-mcp.exe
+> ├── bin/universal-db-mcp.exe    （Linux/macOS 为 bin/universal-db-mcp）
 > └── scripts/（start-http/start-stdio/stop-http 脚本与 .env.example）
 > ```
 >
-> 如果只下载二进制、不保留该目录结构，脚本会找不到二进制；此时请跳过脚本，**直接使用二进制并自行通过环境变量或 `--env-file` 配置**运行（见下文“环境变量”“MCP 客户端配置”）。
+> 如果只拿到二进制、不保留该目录结构，脚本会找不到二进制；此时请跳过脚本，**直接使用二进制并自行通过环境变量或 `--env-file` 配置**运行（见下文“环境变量”“MCP 客户端配置”）。也可以用环境变量 `UNIVERSAL_DB_MCP_BIN` 显式指定二进制路径。
 
 ## 构建
 
@@ -332,18 +332,108 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 ## 提供的工具
 
-服务器暴露以下 8 个工具：
+服务器暴露以下 8 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
 
-- `test_connection`
-- `execute_sql` (`sql`, `fetch_results`, `limit`, `offset`)，未传 `limit/offset` 时默认限制返回 `DB_MAX_QUERY_ROWS` 行
-- `execute_sql_file` (`file_path`, `encoding`, `stop_on_error`, `fetch_results`, `limit`, `offset`)，文件上限 50MB；`encoding` 支持 `utf-8`、`utf-16`/`utf-16le`/`utf-16be`、`gbk`/`gb2312`/`gb18030`
-- `get_sql_file_allowed_dirs`
-- `list_tables` (`schema`)
-- `count_tables` (`schema`)
-- `get_current_schema`
-- `switch_schema` (`schema`)
+```json
+{
+  "status": "success 或 error",
+  "timestamp": "RFC3339Nano，带时区",
+  "...": "各工具自己的字段"
+}
+```
 
-返回中的 `timestamp` 为 RFC3339 格式（带时区）。单次数据库操作默认 60 秒超时，可通过 `DB_QUERY_TIMEOUT` 调整。
+失败时（`status` 为 `error`）包含 `message` 说明原因。单次数据库操作默认 60 秒超时，可通过 `DB_QUERY_TIMEOUT` 调整。所有 SQL 执行类工具都会经过安全审计（见下文“安全审计规则”），并在当前会话的 Schema 内执行。
+
+### `test_connection`
+
+测试数据库连接是否可用（实际执行一次连接/ Ping），返回当前 Schema、允许列表与只读状态。
+
+- 参数：无
+- 返回：`status`、`message`（`"数据库连接成功"`）、`schema`、`allowed_schemas`、`read_only`（`"是"`/`"否"`）
+
+### `execute_sql`
+
+执行一条 SQL 语句（强制限定在配置的 Schema/Database 内）。SELECT 类查询返回结果集，写操作返回影响行数。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `sql` | string | 是 | 要执行的 SQL 语句 |
+| `fetch_results` | bool | 否 | 是否返回查询结果，默认 `true`；设为 `false` 时仅执行并返回影响行数 |
+| `limit` | int | 否 | 限制返回行数（分页）；未传 `limit`/`offset` 时对 SELECT 默认按 `DB_MAX_QUERY_ROWS` 行截取 |
+| `offset` | int | 否 | 跳过的行数（分页） |
+
+返回：
+
+- 查询（`fetch_results=true` 且语句为 SELECT）：`status`、`data`（行数组，每行是列名→值的对象）、`count`；传入 `limit`/`offset` 时附带 `pagination: {limit, offset}`
+- 写操作（或 `fetch_results=false`）：`status`、`affected_rows`
+
+注意：
+
+- 执行前会先剥离 SQL 注释再校验，注释不会被误判为注入；
+- 语句为 SELECT 且自身已写 `ROWNUM` 时，再传 `limit`/`offset` 会被拦截报错（二者只能选一）；
+- 只读模式（`DB_READ_ONLY=true`）下只允许只读语句；
+- 查询结果超过 `DB_MAX_QUERY_ROWS` 会报错，需使用 `limit`/`offset` 分页或增加过滤条件。
+
+### `execute_sql_file`
+
+读取并执行 `.sql` 文件（适合超长 SQL 或多语句脚本）。文件需位于 `DB_SQL_FILE_ALLOWED_DIRS` 白名单目录内、扩展名为 `.sql`，大小上限 50MB。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `file_path` | string | 是 | SQL 文件路径（需在白名单目录内，`.sql` 扩展名） |
+| `encoding` | string | 否 | 文件编码，默认 `utf-8`；支持 `utf-8`、`utf-16`/`utf-16le`/`utf-16be`、`gbk`/`gb2312`/`gb18030` |
+| `stop_on_error` | bool | 否 | 执行阶段遇到错误是否停止，默认 `true` |
+| `fetch_results` | bool | 否 | 是否返回查询结果，默认 `false`；设为 `true` 才返回 SELECT 的结果集 |
+| `limit` | int | 否 | 分页限制行数（规则同 `execute_sql`） |
+| `offset` | int | 否 | 分页跳过行数（规则同 `execute_sql`） |
+
+处理流程：读取文件（按 `encoding` 解码）→ 剥离注释 → 拆分语句 → **逐条**做安全审计（任一语句不通过则整体拒绝，返回 `failed_index`）→ 在同一连接上按顺序执行（`stop_on_error` 控制遇错是否继续）。
+
+返回：`status`、`file_path`（解析后的绝对路径）、`file_size`、`statement_count`、`results`（每个语句一项，含 `statement_index`、`status`、`affected_rows` 或 `data`/`count`/`pagination`，出错时含 `message`）。若因某条语句安全检查失败被拦截，额外带 `failed_index`、`file_path`、`file_size`、`statement_count`。
+
+### `get_sql_file_allowed_dirs`
+
+获取 `execute_sql_file` 允许读取文件的目录白名单及其可用状态（是否存在、是否为目录、是否可写），并给出推荐的写入目录。
+
+- 参数：无
+- 返回：`allowed_dirs`（目录路径数组）、`directories`（每项含 `path`/`exists`/`is_dir`/`writable`）、`recommended_dir`（首个可写目录，没有则为 `null`）、`required_extension`（`.sql`）、`path_separator`、`usage`
+
+### `list_tables`
+
+列出指定 Schema 下的所有表。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema` | string | 否 | 目标 Schema，不传则使用当前会话的 Schema（默认 `DB_SCHEMA`）；必须在允许范围内 |
+
+返回：`status`、`data`（表名数组）、`count`、`schema`。目标不在允许列表时返回安全性限制错误。
+
+### `count_tables`
+
+统计指定 Schema 下的表数量。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema` | string | 否 | 目标 Schema，不传则使用当前会话的 Schema；必须在允许范围内 |
+
+返回：`status`、`count`、`schema`。
+
+### `get_current_schema`
+
+获取当前会话正在使用的 Schema/Database、允许的 Schema 列表以及只读状态。
+
+- 参数：无
+- 返回：`status`、`schema`、`allowed_schemas`（数组）、`read_only`（bool）
+
+### `switch_schema`
+
+切换**当前 MCP 会话**的当前 Schema（不影响其他会话）。仅在配置了 `DB_ALLOWED_SCHEMAS` 时可用，且目标必须在允许列表内。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema` | string | 是 | 要切换到的 Schema 名称（必须在 `DB_ALLOWED_SCHEMAS` 中） |
+
+返回：`status`、`schema`、`message`（`"已切换到SCHEMA: <name>"`）。未设置 `DB_ALLOWED_SCHEMAS` 时报错“未启用多SCHEMA模式”；目标不在允许列表时返回安全性限制错误。
 
 ### 分页与 ROWNUM 说明
 
@@ -379,9 +469,12 @@ internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全�
 internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行
 internal/server/       8 个 MCP 工具的实现与注册
 internal/version/      版本号与服务名常量
-scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）与 .env.example
-bin/                   预编译二进制（供直接下载使用）
+internal/daemon/       HTTP 后台运行（无窗口 / 脱离终端）与 pid 文件处理
+scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本与 .env.example
+bin/                   构建产物目录（不入库；由 GitHub Releases 分发，或本地 go build 生成）
 ```
+
+> 发布流程：`.github/workflows/release.yml` 在推送 tag（如 `v0.1.0`）或在 Actions 页面手动触发时，构建 Windows/Linux/macOS 产物并打包（`bin/<二进制>` + `scripts/`）上传到对应的 GitHub Release。
 
 ## License
 

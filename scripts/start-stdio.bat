@@ -16,9 +16,14 @@ rem   - named instance: scripts\.env.<name> only
 set "SCRIPT_DIR=%~dp0"
 set "ROOT_DIR=%SCRIPT_DIR%.."
 set "EXE=%ROOT_DIR%\bin\universal-db-mcp.exe"
+rem Optional explicit binary path via UNIVERSAL_DB_MCP_BIN takes precedence.
+if defined UNIVERSAL_DB_MCP_BIN set "EXE=%UNIVERSAL_DB_MCP_BIN%"
 
 if not exist "%EXE%" (
-    echo [ERROR] Not found "%EXE%". Please build first: go build -o bin\universal-db-mcp.exe ./cmd\universal-db-mcp 1>&2
+    echo [ERROR] Not found binary "%EXE%". 1>&2
+    echo         Download the platform package from GitHub Releases ^(keep bin/ and scripts/ folder layout^) 1>&2
+    echo         or build it first: go build -o bin\universal-db-mcp.exe ./cmd\universal-db-mcp 1>&2
+    echo         You can also set UNIVERSAL_DB_MCP_BIN to an explicit binary path. 1>&2
     exit /b 1
 )
 

@@ -1,4 +1,5 @@
-# 编译产物（bin/ 下的二进制有意提交，供用户直接下载使用）
+# 编译产物不入库：通过 GitHub Releases 分发（见 .github/workflows/release.yml）
+/bin/
 *.exe.tmp
 *.test
 *.out

@@ -21,7 +21,7 @@ import (
 // maxSQLFileSize 是 execute_sql_file 允许读取的 SQL 文件大小上限（50MB）。
 const maxSQLFileSize = 50 << 20
 
-// Server 封装 9 个 MCP 工具的实现。
+// Server 封装 8 个 MCP 工具的实现。
 type Server struct {
 	cfg   *config.Config
 	store *store.Store
