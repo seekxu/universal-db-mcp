@@ -167,6 +167,63 @@ universal-db-mcp --transport http --addr 127.0.0.1:18765
 
 MCP 端点为 `POST http://127.0.0.1:18765/mcp`（Streamable HTTP）。
 
+### MCP 客户端配置（HTTP）
+
+HTTP 模式下，MCP 客户端通过 URL 连接，而不是通过 `command` 启动进程。以 Streamable HTTP 为例，不同客户端的配置写法略有区别：
+
+**通用/Claude 风格（`mcpServers` + `url`）**：
+
+```json
+{
+  "mcpServers": {
+    "dm_http": {
+      "url": "http://127.0.0.1:18765/mcp",
+      "headers": {
+        "Authorization": "Bearer your_token"
+      }
+    }
+  }
+}
+```
+
+**VS Code（`.vscode/mcp.json`，`servers` + `type: "http"`）**：
+
+```json
+{
+  "servers": {
+    "dm_http": {
+      "type": "http",
+      "url": "http://127.0.0.1:18765/mcp",
+      "headers": {
+        "Authorization": "Bearer your_token"
+      }
+    }
+  }
+}
+```
+
+**Cursor（`mcp.json`）**：
+
+```json
+{
+  "mcpServers": {
+    "dm_http": {
+      "url": "http://127.0.0.1:18765/mcp",
+      "headers": {
+        "Authorization": "Bearer your_token"
+      }
+    }
+  }
+}
+```
+
+说明：
+
+- 服务端设置了 `DB_HTTP_TOKEN` 时，客户端**必须**在请求头带 `Authorization: Bearer <token>`，否则返回 `401`；未设置 token 时（仅建议监听 `127.0.0.1` 本机时使用）可省略 `headers`；
+- 监听地址改了（如 `--addr 0.0.0.0:18765` 或 `DB_HTTP_ADDR`），客户端 `url` 中的 `127.0.0.1` 也要相应改成可达的主机地址；路径始终是 `/mcp`；
+- 服务需先启动（后台运行用 `scripts/start-http.bat` / `start-http.sh`），再在客户端连接；每个客户端会话（`Mcp-Session-Id`）独立维护当前 Schema；
+- 不同客户端的字段名可能不同（有的用 `url`，有的用 `serverUrl`/`httpUrl`），以上是常见写法，以所用客户端的文档为准。
+
 也可以用 `--env-file` 从 `.env` 文件加载环境变量（已存在的系统环境变量优先，不会被文件覆盖）：
 
 ```bash
