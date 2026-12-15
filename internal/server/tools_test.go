@@ -1,0 +1,265 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/seekxu/universal-db-mcp/internal/config"
+)
+
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	cfg := &config.Config{
+		DBType:         "dm",
+		Host:           "127.0.0.1",
+		Port:           5236,
+		User:           "SYSDBA",
+		Password:       "x",
+		Schema:         "APP",
+		AllowedSchemas: []string{"APP", "BIZ"},
+		SQLFileDirs:    []string{t.TempDir()},
+	}
+	srv, err := New(cfg)
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	return srv
+}
+
+func callTool(t *testing.T, srv *mcp.Server, name string, args map[string]any) map[string]any {
+	t.Helper()
+	ctx := context.Background()
+	cTransport, sTransport := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, sTransport, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.1.0"}, nil)
+	session, err := client.Connect(ctx, cTransport, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", name, err)
+	}
+	if len(res.Content) == 0 {
+		t.Fatalf("empty content for %s", name)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	var out map[string]any
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("unmarshal result %q: %v", text, err)
+	}
+	return out
+}
+
+func TestToolRegistration(t *testing.T) {
+	srv := newTestServer(t).CreateMCPServer()
+	ctx := context.Background()
+	cTransport, sTransport := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, sTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0.1.0"}, nil)
+	session, err := client.Connect(ctx, cTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	res, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"test_connection": true, "execute_sql": true, "execute_sql_file": true,
+		"get_sql_file_allowed_dirs": true,
+		"list_tables":               true, "count_tables": true, "get_current_schema": true,
+		"switch_schema": true,
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == "batch_comment_columns_sql" {
+			t.Fatalf("batch_comment_columns_sql should be removed")
+		}
+		delete(want, tool.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing tools: %v", want)
+	}
+	if len(res.Tools) != 8 {
+		t.Fatalf("expected 8 tools, got %d", len(res.Tools))
+	}
+}
+
+func TestSchemaAndSecurityTools(t *testing.T) {
+	svc := newTestServer(t)
+	srv := svc.CreateMCPServer()
+
+	// 测试辅助：同一会话内连续调用（每次 callTool 都会新建内存会话，因此这里用固定会话名模拟）。
+	out := callTool(t, srv, "get_current_schema", nil)
+	if out["status"] != "success" || out["schema"] != "APP" {
+		t.Fatalf("unexpected get_current_schema: %v", out)
+	}
+
+	// 内存传输下会话 ID 为空/每次不同，switch 后当前会话应保持默认 Schema（回退语义）。
+	out = callTool(t, srv, "switch_schema", map[string]any{"schema": "BIZ"})
+	if out["status"] != "success" {
+		t.Fatalf("switch failed: %v", out)
+	}
+	out = callTool(t, srv, "switch_schema", map[string]any{"schema": "OTHER"})
+	if out["status"] != "error" {
+		t.Fatalf("expected switch rejected: %v", out)
+	}
+
+	blocked := []map[string]any{
+		{"sql": "SELECT * FROM OTHER.T"},
+		{"sql": "SELECT 1; DROP TABLE T"},
+		{"sql": "GRANT SELECT ON T TO U"},
+		{"sql": "SELECT * FROM ALL_TABLES WHERE OWNER = 'OTHER'"},
+	}
+	for _, args := range blocked {
+		out = callTool(t, srv, "execute_sql", args)
+		if out["status"] != "error" {
+			t.Fatalf("expected blocked for %v, got %v", args["sql"], out)
+		}
+	}
+
+	// 文件路径校验。
+	out = callTool(t, srv, "execute_sql_file", map[string]any{"file_path": filepath.Join(os.TempDir(), "not-exist-123.sql")})
+	if out["status"] != "error" {
+		t.Fatalf("expected file error: %v", out)
+	}
+
+	// 允许目录信息。
+	out = callTool(t, srv, "get_sql_file_allowed_dirs", nil)
+	if out["status"] != "success" {
+		t.Fatalf("unexpected allowed dirs: %v", out)
+	}
+	if out["required_extension"] != ".sql" {
+		t.Fatalf("unexpected extension: %v", out)
+	}
+	dirs := out["directories"].([]any)
+	if len(dirs) != 1 || dirs[0].(map[string]any)["writable"] != true {
+		t.Fatalf("unexpected directories: %v", dirs)
+	}
+
+	// list_tables 拒绝非白名单 Schema，不触达数据库。
+	out = callTool(t, srv, "list_tables", map[string]any{"schema": "OTHER"})
+	if out["status"] != "error" {
+		t.Fatalf("expected list_tables rejected: %v", out)
+	}
+}
+
+// TestHTTPSessionIsolation 验证 HTTP 模式下两个 MCP 会话各自维护独立的当前 Schema。
+func TestHTTPSessionIsolation(t *testing.T) {
+	svc := newTestServer(t)
+	srv := svc.CreateMCPServer()
+
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{})
+	httpSrv := httptest.NewServer(handler)
+	defer httpSrv.Close()
+
+	ctx := context.Background()
+	dial := func() *mcp.ClientSession {
+		client := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0.1.0"}, nil)
+		session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: httpSrv.URL}, nil)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		return session
+	}
+	call := func(s *mcp.ClientSession, name string, args map[string]any) map[string]any {
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("call %s: %v", name, err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return out
+	}
+
+	a, b := dial(), dial()
+	defer a.Close()
+	defer b.Close()
+	if a.ID() == b.ID() {
+		t.Fatalf("expected distinct session IDs, got %q", a.ID())
+	}
+
+	// A 切换到 BIZ，B 仍停在默认 APP。
+	if out := call(a, "switch_schema", map[string]any{"schema": "BIZ"}); out["status"] != "success" {
+		t.Fatalf("a switch failed: %v", out)
+	}
+	if out := call(a, "get_current_schema", nil); out["schema"] != "BIZ" {
+		t.Fatalf("a schema should be BIZ: %v", out)
+	}
+	if out := call(b, "get_current_schema", nil); out["schema"] != "APP" {
+		t.Fatalf("b schema should stay APP: %v", out)
+	}
+
+	// B 切回/切到 APP，不影响 A。
+	if out := call(b, "switch_schema", map[string]any{"schema": "APP"}); out["status"] != "success" {
+		t.Fatalf("b switch failed: %v", out)
+	}
+	if out := call(a, "get_current_schema", nil); out["schema"] != "BIZ" {
+		t.Fatalf("a schema should still be BIZ: %v", out)
+	}
+}
+
+func TestRownumWithPaginationRejected(t *testing.T) {
+	svc := newTestServer(t)
+	srv := svc.CreateMCPServer()
+
+	// ROWNUM SQL + limit/offset 同时出现时应被拦截（不访问数据库）。
+	out := callTool(t, srv, "execute_sql", map[string]any{
+		"sql":   "SELECT * FROM (SELECT A.*, ROWNUM RN FROM T A) WHERE RN > 1",
+		"limit": 10,
+	})
+	if out["status"] != "error" {
+		t.Fatalf("expected error for rownum + limit, got %v", out)
+	}
+	if msg, _ := out["message"].(string); !containsStr(msg, "ROWNUM") {
+		t.Fatalf("unexpected message: %v", out["message"])
+	}
+	// 只传 offset 同样拦截。
+	out = callTool(t, srv, "execute_sql", map[string]any{
+		"sql":    "SELECT * FROM T WHERE ROWNUM <= 5",
+		"offset": 1,
+	})
+	if out["status"] != "error" {
+		t.Fatalf("expected error for rownum + offset, got %v", out)
+	}
+
+	// execute_sql_file 中语句含 ROWNUM 且传 limit 时拦截。
+	dir := filepath.Join(t.TempDir(), "sql")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "rownum.sql")
+	if err := os.WriteFile(file, []byte("SELECT * FROM T WHERE ROWNUM <= 5;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfgDirSvc := newTestServer(t)
+	cfgDirSvc.cfg.SQLFileDirs = []string{dir}
+	srv2 := cfgDirSvc.CreateMCPServer()
+	out = callTool(t, srv2, "execute_sql_file", map[string]any{"file_path": file, "limit": 2})
+	if out["status"] != "error" {
+		t.Fatalf("expected file rownum + limit error, got %v", out)
+	}
+}
+
+func containsStr(s, sub string) bool { return strings.Contains(s, sub) }

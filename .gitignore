@@ -1,0 +1,19 @@
+# 编译产物（bin/ 下的二进制有意提交，供用户直接下载使用）
+*.exe.tmp
+*.test
+*.out
+coverage.*
+
+# 本地环境变量（可能含数据库密码，不要提交）
+scripts/.env
+.env
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.swp
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db

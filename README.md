@@ -1,0 +1,238 @@
+# universal-db-mcp
+
+通用数据库 Model Context Protocol (MCP) 服务器（Go 单二进制应用）。一套工具与安全审计能力，通过配置切换数据库类型：`dm`（达梦）、`mysql`、`postgres`、`oracle`、`sqlite`。
+
+## 快速开始
+
+`bin/universal-db-mcp.exe` 为预编译的 Windows 二进制，可直接下载使用；其他平台可按下文“构建”自行编译。配置好数据库环境变量（或 `scripts/.env`）后，用 `scripts/` 下的启动脚本即可启动 stdio 或 HTTP 模式。
+
+## 构建
+
+```bash
+go build -o bin/universal-db-mcp.exe ./cmd/universal-db-mcp
+```
+
+Linux / macOS 交叉编译示例：
+
+```bash
+GOOS=linux GOARCH=amd64 go build -o bin/universal-db-mcp ./cmd/universal-db-mcp
+```
+
+> SQLite 依赖 CGO 的 `mattn/go-sqlite3`；纯达梦、PostgreSQL、MySQL、Oracle 驱动为纯 Go，可设置 `CGO_ENABLED=0` 构建（但将不含 SQLite 驱动）。
+
+## 支持数据库
+
+| `DB_TYPE` | 数据库 | 默认端口 | Schema 语义 |
+| --- | --- | --- | --- |
+| `dm`（默认） | 达梦 DM8 | 5236 | Oracle 风格 Schema，默认大小写不敏感 |
+| `mysql` | MySQL / MariaDB | 3306 | Schema = Database |
+| `postgres` | PostgreSQL | 5432 | Schema（默认 `public`） |
+| `oracle` | Oracle | 1521 | Schema = 用户名（`USER_TABLES`，默认大写） |
+| `sqlite` | SQLite | - | Schema = `main` |
+
+## 环境变量
+
+优先使用通用变量；`DAMENG_*` 作为旧配置兼容别名保留（未设置 `DB_TYPE` 时默认按达梦运行）。
+
+| 变量名（通用） | 兼容别名 | 说明 | 必填 | 默认值 |
+| --- | --- | --- | --- | --- |
+| `DB_TYPE` | - | 数据库类型：`dm` / `mysql` / `postgres` / `oracle` / `sqlite` | 否 | `dm` |
+| `DB_HOST` | `DAMENG_HOST` | 主机地址（SQLite 下为数据库文件路径） | 是 | - |
+| `DB_PORT` | `DAMENG_PORT` | 端口 | 否 | 5236 / 3306 / 5432 / 1521 |
+| `DB_ORACLE_SID` | - | Oracle SID（可选；设置后以 SID 方式连接，否则 `DB_SCHEMA` 作为 service_name） | 否 | - |
+| `DB_ORACLE_VERSION` | - | Oracle 主版本号（如 `11`/`12`/`19`）；设置后强制使用该版本，跳过自动探测 | 否 | 自动探测 |
+| `DB_USER` | `DAMENG_USER` | 用户名 | 是（SQLite 除外） | - |
+| `DB_PASSWORD` | `DAMENG_PASSWORD` | 密码 | 是（SQLite 除外） | - |
+| `DB_SCHEMA` | `DAMENG_SCHEMA` | 默认 Schema / Database | 是（SQLite 默认 `main`） | - |
+| `DB_ALLOWED_SCHEMAS` | `DAMENG_ALLOWED_SCHEMAS` | 允许访问的 Schema/Database 列表（逗号分隔） | 否 | 仅 `DB_SCHEMA` |
+| `DB_READ_ONLY` | `DAMENG_READ_ONLY` | 只读模式（true/false） | 否 | false |
+| `DB_LOG_LEVEL` | `DAMENG_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 | INFO |
+| `DB_SQL_FILE_ALLOWED_DIRS` | `DAMENG_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表 | 否 | 当前工作目录 |
+| `DB_TRANSPORT` | `DAMENG_TRANSPORT` | 传输方式：`stdio` 或 `http` | 否 | stdio |
+| `DB_HTTP_ADDR` | `DAMENG_HTTP_ADDR` | HTTP 监听地址 | 否 | `127.0.0.1:18765` |
+| `DB_HTTP_TOKEN` | `DAMENG_HTTP_TOKEN` | HTTP 模式 Bearer Token；监听非回环地址时必填 | 否 | 空（仅本机回环可无 token） |
+| `DB_MAX_QUERY_ROWS` | `DAMENG_MAX_QUERY_ROWS` | 单次查询返回的最大行数 | 否 | 1000 |
+| `DB_QUERY_TIMEOUT` | `DAMENG_QUERY_TIMEOUT` | 单次数据库操作超时（秒） | 否 | 60 |
+| `DB_SESSION_TIMEOUT` | `DAMENG_SESSION_TIMEOUT` | HTTP 空闲会话超时（分钟） | 否 | 30 |
+| `DB_MAX_OPEN_CONNS` | `DAMENG_MAX_OPEN_CONNS` | 每个 Schema 连接池的最大连接数 | 否 | 8 |
+
+也可以通过命令行参数覆盖传输设置：
+
+```bash
+universal-db-mcp --transport http --addr 0.0.0.0:18765
+```
+
+## MCP 客户端配置（stdio，推荐）
+
+达梦示例（旧配置可直接使用）：
+
+```json
+{
+  "mcpServers": {
+    "dm_mcp": {
+      "command": "D:\\path\\to\\universal-db-mcp\\bin\\universal-db-mcp.exe",
+      "env": {
+        "DB_TYPE": "dm",
+        "DB_HOST": "192.168.x.x",
+        "DB_PORT": "5236",
+        "DB_USER": "SYSDBA",
+        "DB_PASSWORD": "your_password",
+        "DB_SCHEMA": "your_schema",
+        "DB_SQL_FILE_ALLOWED_DIRS": "D:\\path\\to\\sql"
+      }
+    }
+  }
+}
+```
+
+MySQL 示例：
+
+```json
+{
+  "env": {
+    "DB_TYPE": "mysql",
+    "DB_HOST": "127.0.0.1",
+    "DB_PORT": "3306",
+    "DB_USER": "root",
+    "DB_PASSWORD": "your_password",
+    "DB_SCHEMA": "your_database"
+  }
+}
+```
+
+PostgreSQL 示例：
+
+```json
+{
+  "env": {
+    "DB_TYPE": "postgres",
+    "DB_HOST": "127.0.0.1",
+    "DB_PORT": "5432",
+    "DB_USER": "postgres",
+    "DB_PASSWORD": "your_password",
+    "DB_SCHEMA": "public"
+  }
+}
+```
+
+SQLite 示例：
+
+```json
+{
+  "env": {
+    "DB_TYPE": "sqlite",
+    "DB_HOST": "D:\\data\\app.db"
+  }
+}
+```
+
+Oracle 示例：
+
+```json
+{
+  "env": {
+    "DB_TYPE": "oracle",
+    "DB_HOST": "127.0.0.1",
+    "DB_PORT": "1521",
+    "DB_USER": "scott",
+    "DB_PASSWORD": "your_password",
+    "DB_SCHEMA": "ORCLPDB1"
+  }
+}
+```
+
+> Oracle 说明：`DB_SCHEMA` 作为 service_name 拼接到 `oracle://user:pass@host:port/<service_name>`；若使用 SID 连接，设置 `DB_ORACLE_SID`（如 `ORCL`）并把 `DB_PORT` 设为监听端口。`DB_SCHEMA` 同时也是 `USER_TABLES` 查询的用户名/Schema。分页语法**按连接后探测到的数据库版本自动选择**：探测到 12c 及以上使用 `OFFSET ... ROWS FETCH NEXT ... ROWS ONLY`；探测到 11g 及以下（或版本尚未探测到）使用 `ROWNUM` 子查询（`SELECT * FROM (SELECT _t.*, ROWNUM RN FROM (<SQL>) _t WHERE ROWNUM <= offset+limit) WHERE RN > offset`），兼容性最好。自动探测依次尝试 `V$INSTANCE` 与 `PRODUCT_COMPONENT_VERSION`，失败不影响查询；若权限受限或需强制指定版本，可设置 `DB_ORACLE_VERSION`（如 `19`），此时跳过探测直接按该版本处理。
+
+## HTTP 模式
+
+```bash
+set DB_TYPE=dm
+set DB_HOST=...
+set DB_HTTP_TOKEN=your_token
+universal-db-mcp --transport http --addr 127.0.0.1:18765
+```
+
+MCP 端点为 `POST http://127.0.0.1:18765/mcp`（Streamable HTTP）。
+
+也可以用 `--env-file` 从 `.env` 文件加载环境变量（已存在的系统环境变量优先，不会被文件覆盖）：
+
+```bash
+universal-db-mcp --transport http --env-file scripts/.env
+```
+
+## 启动脚本（scripts/）
+
+`scripts/` 目录提供各系统的启动脚本，数据库等参数统一写在 `scripts/.env`（首次使用复制 `.env.example` 为 `.env` 并修改）：
+
+| 文件 | 系统 | 说明 |
+| --- | --- | --- |
+| `scripts/start-http.bat` | Windows | 启动 HTTP 模式，地址读取 `DB_HTTP_ADDR`（默认 `127.0.0.1:18765`） |
+| `scripts/start-stdio.bat` | Windows | 启动 stdio 模式，MCP 客户端配置 `command` 可直接指向它 |
+| `scripts/start-http.sh` | Linux / macOS | 启动 HTTP 模式 |
+| `scripts/start-stdio.sh` | Linux / macOS | 启动 stdio 模式 |
+| `scripts/.env.example` | - | 配置模板，包含数据库连接、HTTP、只读、超时等参数及注释 |
+
+脚本按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序取配置，`DB_HTTP_ADDR` 未设置时默认 `127.0.0.1:18765`。
+
+安全约束：
+- 监听 `127.0.0.1` / `localhost` / `::1` 时可省略 `DB_HTTP_TOKEN`，此时仅本机可访问；
+- 监听 `0.0.0.0`、`:18765` 或其他非回环地址时必须设置 `DB_HTTP_TOKEN`，否则启动失败；
+- 配置 token 后每个请求都需携带 `Authorization: Bearer <token>`，否则返回 `401`；
+- 当前 Schema 状态按 MCP 会话隔离：每个客户端会话（`Mcp-Session-Id`）各自维护当前 Schema，默认值均为 `DB_SCHEMA`，`switch_schema` 只影响本会话；stdio 模式或没有会话标识时回退到默认 Schema。空闲会话超过 `DB_SESSION_TIMEOUT` 分钟后自动关闭，其状态随之清理。
+
+## 提供的工具
+
+服务器暴露以下 8 个工具：
+
+- `test_connection`
+- `execute_sql` (`sql`, `fetch_results`, `limit`, `offset`)，未传 `limit/offset` 时默认限制返回 `DB_MAX_QUERY_ROWS` 行
+- `execute_sql_file` (`file_path`, `encoding`, `stop_on_error`, `fetch_results`, `limit`, `offset`)，文件上限 50MB；`encoding` 支持 `utf-8`、`utf-16`/`utf-16le`/`utf-16be`、`gbk`/`gb2312`/`gb18030`
+- `get_sql_file_allowed_dirs`
+- `list_tables` (`schema`)
+- `count_tables` (`schema`)
+- `get_current_schema`
+- `switch_schema` (`schema`)
+
+返回中的 `timestamp` 为 RFC3339 格式（带时区）。单次数据库操作默认 60 秒超时，可通过 `DB_QUERY_TIMEOUT` 调整。
+
+### 分页与 ROWNUM 说明
+
+- `execute_sql` / `execute_sql_file` 的 `limit` / `offset` 会把原查询外层包一层当前方言的分页 SQL（达梦：`SELECT * FROM (<SQL>) LIMIT ? OFFSET ?`）；未传时 `execute_sql` 默认限制返回 `DB_MAX_QUERY_ROWS` 行。
+- 如果 SQL 自身已经用 `ROWNUM` 分页，请不要再传 `limit` / `offset`，两者同时出现会被拦截报错，避免两层分页叠加导致结果变少或不符合预期。
+- 达梦中 `WHERE ROWNUM <= N AND ROWNUM > M` 永远返回空，分页建议写成 `SELECT * FROM (SELECT A.*, ROWNUM RN FROM (...) A WHERE ROWNUM <= N) WHERE RN > M`；`ROWNUM` 截断发生在 `ORDER BY` 之前，若需排序后取前 N 行应写成 `SELECT * FROM (SELECT ... ORDER BY ...) WHERE ROWNUM <= N`。
+
+## 安全审计规则
+
+- 只读模式：仅允许 `SELECT` / `WITH` / `EXPLAIN` / `SHOW` / `DESC` / `DESCRIBE` / `VALUES` 开头，且整句不得含写操作关键词（`INSERT`/`UPDATE`/`DELETE`/`MERGE`/`TRUNCATE`/`CREATE`/`ALTER`/`DROP` 等），拦截 `SELECT ... INTO OUTFILE/DUMPFILE`、`SELECT ... INTO 变量`、`SELECT ... FOR UPDATE/FOR SHARE` 以及 `nextval`/`pg_sleep`/`pg_read_file`/`load_file`/`sys_exec` 等有副作用函数；
+- Schema/Database 白名单与跨 Schema/跨库检测（支持 `"`、`` ` `` 标识符；`COMMENT ON` 的 Schema 前缀校验；拦截 `@` DB Link、`OWNER..TABLE` 省略写法、`OPENQUERY`）；
+- 注入模式检测（多语句、注释、`EXEC`/`CALL`/`XP_`/`SP_`/`DBMS_`/`UTL_`/`SYS_` 等危险包的标识符）；
+- DDL/DCL 白名单（允许表/索引/序列/视图的 CREATE/ALTER/DROP，拦截 GRANT/REVOKE 及其他 DDL）；
+- 元数据 OWNER 过滤校验、`COMMENT ON COLUMN` 批量注释校验（经 `execute_sql_file` 执行）、SQL 文件路径白名单。
+
+## 驱动说明
+
+| 数据库 | 驱动 |
+| --- | --- |
+| 达梦 | `github.com/godoes/gorm-dameng/dm8`（内嵌达梦官方 Go 驱动，驱动名 `dm`） |
+| MySQL | `github.com/go-sql-driver/mysql` |
+| PostgreSQL | `github.com/lib/pq` |
+| Oracle | `github.com/sijms/go-ora/v2`（纯 Go，驱动名 `oracle`） |
+| SQLite | `github.com/mattn/go-sqlite3` |
+
+## 目录结构
+
+```
+cmd/universal-db-mcp/  程序入口（stdio / HTTP 传输、鉴权中间件、日志）
+internal/config/       环境变量与配置解析（通用变量 + DAMENG_* 兼容别名、.env 文件加载）
+internal/dialect/      数据库方言抽象与 dm/mysql/postgres/oracle/sqlite 实现
+internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全审计
+internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行
+internal/server/       8 个 MCP 工具的实现与注册
+internal/version/      版本号与服务名常量
+scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）与 .env.example
+bin/                   预编译二进制（供直接下载使用）
+```
+
+## License
+
+MIT，见 [LICENSE](LICENSE)。

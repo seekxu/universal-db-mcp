@@ -1,0 +1,165 @@
+package sqlguard
+
+import "testing"
+
+func TestSplitStatements(t *testing.T) {
+	sql := "INSERT INTO t VALUES ('a;b', 'it''s; ok'); -- x;y\nSELECT 2;"
+	got := SplitStatements(sql)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 statements, got %d: %#v", len(got), got)
+	}
+	if got[0] != "INSERT INTO t VALUES ('a;b', 'it''s; ok')" {
+		t.Fatalf("unexpected first statement: %q", got[0])
+	}
+	if got[1] != "-- x;y\nSELECT 2" {
+		t.Fatalf("unexpected second statement: %q", got[1])
+	}
+}
+
+func TestStripComments(t *testing.T) {
+	in := "SELECT '--not comment' -- removed\nFROM t /* block\ncomment */ WHERE x=1"
+	got := StripComments(in)
+	want := "SELECT '--not comment' \nFROM t        \n          WHERE x=1"
+	if got != want {
+		t.Fatalf("StripComments mismatch:\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestValidateSQLSecurity(t *testing.T) {
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP", "BIZ"}}
+	cases := []struct {
+		name     string
+		sql      string
+		wantErr  bool
+		contains string
+	}{
+		{"select allowed", "SELECT * FROM USER_INFO", false, ""},
+		{"select allowed schema prefix", "SELECT * FROM BIZ.ORDER_T", false, ""},
+		{"select table alias prefix", "SELECT a.ID FROM USER_INFO a WHERE a.ID = 1", false, ""},
+		{"double quoted alias", `SELECT "a"."ID" FROM USER_INFO "a"`, false, ""},
+		{"cte self reference", "WITH c AS (SELECT * FROM APP.T) SELECT c.ID FROM c", false, ""},
+		{"string literal keyword", "INSERT INTO T VALUES ('DROP TABLE x; --')", false, ""},
+		{"cross schema blocked", "SELECT * FROM OTHER.T", true, "禁止跨SCHEMA操作"},
+		{"comment injection", "SELECT 1 -- x", true, "注入风险"},
+		{"multi statement", "SELECT 1; DROP TABLE T", true, "注入风险"},
+		{"exec blocked", "EXEC sp_who", true, "注入风险"},
+		{"grant blocked", "GRANT SELECT ON T TO U", true, "禁止执行 GRANT"},
+		{"create procedure blocked", "CREATE PROCEDURE P AS BEGIN END", true, "CREATE PROCEDURE"},
+		{"create table allowed", "CREATE TABLE T(ID INT)", false, ""},
+		{"metadata owner blocked", "SELECT * FROM ALL_TABLES WHERE OWNER = 'OTHER'", true, "禁止查询非允许SCHEMA"},
+		{"metadata owner allowed", "SELECT * FROM ALL_TABLES WHERE OWNER = 'APP'", false, ""},
+		{"rename local alias", "ALTER TABLE T RENAME TO T2", false, ""},
+		{"comment on column in schema allowed", "COMMENT ON COLUMN BIZ.T.C IS 'x'", false, ""},
+		{"comment on column cross schema blocked", "COMMENT ON COLUMN OTHER.T.C IS 'x'", true, "禁止跨SCHEMA操作"},
+		{"comment on table cross schema blocked", "COMMENT ON TABLE OTHER.T IS 'x'", true, "禁止跨SCHEMA操作"},
+		{"comment on column unqualified", "COMMENT ON COLUMN T.C IS 'x'", false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateSQLSecurity(tc.sql, opts)
+			if tc.wantErr && err == "" {
+				t.Fatalf("expected error for %q", tc.sql)
+			}
+			if !tc.wantErr && err != "" {
+				t.Fatalf("unexpected error for %q: %s", tc.sql, err)
+			}
+			if tc.contains != "" && !contains(err, tc.contains) {
+				t.Fatalf("error %q does not contain %q", err, tc.contains)
+			}
+		})
+	}
+}
+
+func TestReadOnly(t *testing.T) {
+	for _, sql := range []string{"SELECT 1", "  with c as (select 1) select * from c", "EXPLAIN SELECT 1", "SHOW TABLES"} {
+		if err := ReadOnlyError(sql); err != "" {
+			t.Fatalf("expected allowed %q, got %s", sql, err)
+		}
+	}
+	for _, sql := range []string{"INSERT INTO T VALUES (1)", "UPDATE T SET A=1", "DELETE FROM T", "CREATE TABLE T(ID INT)"} {
+		if err := ReadOnlyError(sql); err == "" {
+			t.Fatalf("expected blocked %q", sql)
+		}
+	}
+}
+
+// TestReadOnlyWriteByPass 覆盖只读模式下"首词合法、体内夹带写操作"的绕过。
+func TestReadOnlyWriteByPass(t *testing.T) {
+	for _, sql := range []string{
+		"WITH c AS (SELECT 1) DELETE FROM T",
+		"WITH c AS (SELECT 1) INSERT INTO T SELECT * FROM c",
+		"SELECT * FROM T INTO :x",
+		"SELECT nextval('seq')",
+		"SELECT pg_sleep(10)",
+		"SELECT pg_read_file('/etc/passwd')",
+		"SELECT load_file('/etc/passwd')",
+		"SELECT * FROM T FOR SHARE",
+	} {
+		if err := ReadOnlyError(sql); err == "" {
+			t.Fatalf("expected read-only reject for %q", sql)
+		}
+	}
+	// 字符串字面量里的写词不应误报。
+	if err := ReadOnlyError("SELECT 'DELETE FROM T' AS s FROM DUAL"); err != "" {
+		t.Fatalf("string literal should not trip read-only: %s", err)
+	}
+}
+
+// TestCrossSchemaBypass 覆盖跨库/跨 Schema 的绕过写法。
+func TestCrossSchemaBypass(t *testing.T) {
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP"}}
+	for _, sql := range []string{
+		"SELECT * FROM APP.T@OTHERDB",
+		"SELECT * FROM OTHER..T",
+		"SELECT * FROM OPENQUERY(X, 'select 1')",
+		"SELECT DBMS_PIPE.RECEIVE_MESSAGE('x', 10) FROM DUAL",
+		"SELECT utl_http.request('http://x') FROM DUAL",
+		"SELECT sys_exec('id') FROM DUAL",
+	} {
+		if err := ValidateSQLSecurity(sql, opts); err == "" {
+			t.Fatalf("expected reject for %q", sql)
+		}
+	}
+	// 正常写法不应误报。
+	for _, sql := range []string{
+		"SELECT * FROM APP.T",
+		"SELECT A.ID FROM APP.T A",
+		"SELECT APP.A FROM APP.T",
+		"SELECT * FROM DUAL",
+	} {
+		if err := ValidateSQLSecurity(sql, opts); err != "" {
+			t.Fatalf("unexpected reject for %q: %s", sql, err)
+		}
+	}
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMySQLBacktickAndReadOnlyExtras(t *testing.T) {
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP"}}
+	if err := ValidateSQLSecurity("SELECT `a` FROM `USER_INFO` WHERE `ID` = 1", opts); err != "" {
+		t.Fatalf("unexpected error for backtick identifiers: %s", err)
+	}
+	if err := ValidateSQLSecurity("SELECT * FROM `OTHER`.`T`", opts); err == "" {
+		t.Fatal("expected cross schema blocked with backtick identifiers")
+	}
+	for _, sql := range []string{
+		"SELECT * FROM T INTO OUTFILE '/tmp/a'",
+		"SELECT * FROM T FOR UPDATE",
+		"SELECT * FROM T INTO DUMPFILE '/tmp/x'",
+	} {
+		if err := ReadOnlyError(sql); err == "" {
+			t.Fatalf("expected read-only reject for %q", sql)
+		}
+	}
+	if err := ReadOnlyError("SELECT * FROM T"); err != "" {
+		t.Fatalf("unexpected read-only reject: %s", err)
+	}
+}
