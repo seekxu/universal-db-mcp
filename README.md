@@ -332,7 +332,7 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 ## 提供的工具
 
-服务器暴露以下 8 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
+服务器暴露以下 9 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
 
 ```json
 {
@@ -400,6 +400,25 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 - 参数：无
 - 返回：`allowed_dirs`（目录路径数组）、`directories`（每项含 `path`/`exists`/`is_dir`/`writable`）、`recommended_dir`（首个可写目录，没有则为 `null`）、`required_extension`（`.sql`）、`path_separator`、`usage`
 
+### `explain_sql`
+
+查看 SQL 执行计划。传入**原 SQL**，工具先做与 `execute_sql` 相同的安全审计，再按当前数据库方言包装为执行计划查询：
+
+| 数据库 | 包装方式 |
+| --- | --- |
+| 达梦 / MySQL / PostgreSQL | `EXPLAIN <SQL>` |
+| Oracle | `EXPLAIN PLAN FOR <SQL>`（执行后再查 `DBMS_XPLAN.DISPLAY()` 返回计划行） |
+| SQLite | `EXPLAIN QUERY PLAN <SQL>` |
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `sql` | string | 是 | 要分析的 SQL（原 SQL，工具负责加 EXPLAIN 前缀） |
+| `schema` | string | 否 | 目标 Schema，不传则使用当前会话的 Schema；必须在允许范围内 |
+
+返回：`status`、`data`（计划行数组）、`count`、`columns`（计划列名数组）、`schema`。
+
+注意：只读模式下仅允许分析只读 SQL；跨库/注入等安全规则与 `execute_sql` 一致。
+
 ### `list_tables`
 
 列出指定 Schema 下的所有表。
@@ -462,8 +481,8 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 ## 安全审计规则
 
 - 只读模式：仅允许 `SELECT` / `WITH` / `EXPLAIN` / `SHOW` / `DESC` / `DESCRIBE` / `VALUES` 开头，且整句不得含写操作关键词（`INSERT`/`UPDATE`/`DELETE`/`MERGE`/`TRUNCATE`/`CREATE`/`ALTER`/`DROP` 等），拦截 `SELECT ... INTO OUTFILE/DUMPFILE`、`SELECT ... INTO 变量`、`SELECT ... FOR UPDATE/FOR SHARE` 以及 `nextval`/`pg_sleep`/`pg_read_file`/`load_file`/`sys_exec` 等有副作用函数；
-- Schema/Database 白名单与跨 Schema/跨库检测（支持 `"`、`` ` `` 标识符；`COMMENT ON` 的 Schema 前缀校验；拦截 `@` DB Link、`OWNER..TABLE` 省略写法、`OPENQUERY`）；
-- 注入模式检测（多语句、注释、`EXEC`/`CALL`/`XP_`/`SP_`/`DBMS_`/`UTL_`/`SYS_` 等危险包的标识符）；
+- Schema/Database 白名单与跨 Schema/跨库检测（支持 `"`、`` ` `` 标识符；`COMMENT ON` 的 Schema 前缀校验；拦截 `@` DB Link、`OWNER..TABLE` 省略写法、`OPENQUERY`；拦截 `SHOW TABLES FROM/IN <非白名单库>` 与 `SHOW DATABASES`/`SHOW SCHEMAS`）；
+- 注入模式检测（多语句、`--` / `/* */` / MySQL `#` 注释、`EXEC`/`CALL`/`XP_`/`SP_`/`DBMS_`/`UTL_`/`SYS_` 等危险包的标识符）；
 - DDL/DCL 白名单（允许表/索引/序列/视图的 CREATE/ALTER/DROP，拦截 GRANT/REVOKE 及其他 DDL）；
 - 元数据 OWNER 过滤校验、`COMMENT ON COLUMN` 批量注释校验（经 `execute_sql_file` 执行）、SQL 文件路径白名单。
 
@@ -485,7 +504,7 @@ internal/config/       环境变量与配置解析（.env 文件加载）
 internal/dialect/      数据库方言抽象与 dm/mysql/postgres/oracle/sqlite 实现
 internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全审计
 internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行
-internal/server/       8 个 MCP 工具的实现与注册
+internal/server/       9 个 MCP 工具的实现与注册
 internal/version/      版本号与服务名常量
 internal/daemon/       HTTP 后台运行（无窗口 / 脱离终端）与 pid 文件处理
 scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本与 .env.example

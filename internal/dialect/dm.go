@@ -49,3 +49,5 @@ func (dmDialect) PrimaryKeySQL(_, table string) string {
 		"ON uc.CONSTRAINT_NAME = ucc.CONSTRAINT_NAME AND uc.TABLE_NAME = ucc.TABLE_NAME AND uc.OWNER = ucc.OWNER " +
 		"WHERE uc.CONSTRAINT_TYPE = 'P' AND uc.TABLE_NAME = '" + quoteSQLString(table) + "'"
 }
+
+func (dmDialect) ExplainSQL(sqlText string) string { return "EXPLAIN " + sqlText }

@@ -53,3 +53,5 @@ func (mysqlDialect) DescribeTableSQL(schema, table string) string {
 }
 
 func (mysqlDialect) PrimaryKeySQL(_, _ string) string { return "" }
+
+func (mysqlDialect) ExplainSQL(sqlText string) string { return "EXPLAIN " + sqlText }

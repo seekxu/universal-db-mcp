@@ -163,3 +163,60 @@ func TestMySQLBacktickAndReadOnlyExtras(t *testing.T) {
 		t.Fatalf("unexpected read-only reject: %s", err)
 	}
 }
+
+// TestShowSchemaCrossDB 覆盖 SHOW ... FROM/IN <schema> 的跨库拦截。
+func TestShowSchemaCrossDB(t *testing.T) {
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP"}}
+	for _, sql := range []string{
+		"SHOW TABLES FROM OTHER",
+		"SHOW TABLES IN OTHER",
+		"SHOW FULL TABLES FROM OTHER",
+		"SHOW TABLE STATUS FROM OTHER",
+		"SHOW DATABASES",
+		"SHOW SCHEMAS",
+	} {
+		if err := ValidateSQLSecurity(sql, opts); err == "" {
+			t.Errorf("expected reject for %q", sql)
+		}
+	}
+	// 本库 / 未指定库应放行。
+	for _, sql := range []string{
+		"SHOW TABLES",
+		"SHOW TABLES FROM APP",
+		"SHOW TABLES IN APP",
+		"SHOW COLUMNS FROM T",
+	} {
+		if err := ValidateSQLSecurity(sql, opts); err != "" {
+			t.Errorf("unexpected reject for %q: %s", sql, err)
+		}
+	}
+}
+
+// TestHashComment 覆盖 MySQL '#' 行注释的剥离、分词与注入拦截。
+func TestHashComment(t *testing.T) {
+	if got := StripComments("SELECT 1 # trailing\nFROM T"); got != "SELECT 1 \nFROM T" {
+		t.Fatalf("StripComments with # mismatch: %q", got)
+	}
+	// 字符串里的 # 不是注释。
+	if got := StripComments("SELECT 'x#y' # c\nFROM T"); got != "SELECT 'x#y' \nFROM T" {
+		t.Fatalf("StripComments string # mismatch: %q", got)
+	}
+	// 标识符中的 # 不当作注释。
+	if got := StripComments("SELECT * FROM T#1 # c"); got != "SELECT * FROM T#1 " {
+		t.Fatalf("StripComments identifier # mismatch: %q", got)
+	}
+	// 分号拆分时忽略 # 注释中的分号。
+	got := SplitStatements("SELECT 1 # ; comment\n; SELECT 2")
+	if len(got) != 2 || got[0] != "SELECT 1 # ; comment" || got[1] != "SELECT 2" {
+		t.Fatalf("SplitStatements with # mismatch: %#v", got)
+	}
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP"}}
+	// '# comment' 会被当作注释 token，ValidateSQLSecurity 应拦截含注释的 SQL（与 -- 一致）。
+	if err := ValidateSQLSecurity("SELECT 1 # x", opts); err == "" {
+		t.Fatal("expected reject for SQL with # comment")
+	}
+	// 标识符中的 # 不应误报。
+	if err := ValidateSQLSecurity("SELECT * FROM T#1", opts); err != "" {
+		t.Fatalf("unexpected reject for identifier with #: %s", err)
+	}
+}

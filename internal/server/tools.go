@@ -21,7 +21,7 @@ import (
 // maxSQLFileSize 是 execute_sql_file 允许读取的 SQL 文件大小上限（50MB）。
 const maxSQLFileSize = 50 << 20
 
-// Server 封装 8 个 MCP 工具的实现。
+// Server 封装 9 个 MCP 工具的实现。
 type Server struct {
 	cfg   *config.Config
 	store *store.Store
@@ -62,6 +62,7 @@ func (s *Server) CreateMCPServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "test_connection", Description: "测试数据库连接状态"}, s.testConnection)
 	mcp.AddTool(srv, &mcp.Tool{Name: "execute_sql", Description: "执行 SQL 语句（强制限定配置下的 Schema/Database 操作）。分页：limit/offset 会在外层结果上再套当前数据库方言的分页语法（如达梦/Oracle 的 ROWNUM 或 LIMIT/OFFSET，MySQL/PostgreSQL 的 LIMIT/OFFSET）；若 SQL 自身已使用 ROWNUM 分页，请不要再传 limit/offset，否则两层分页叠加会导致返回行数变少或不符合预期（两者同时出现会被拦截报错）。注意：WHERE ROWNUM <= N AND ROWNUM > M 在达梦/Oracle 永远返回空，正确写法是 SELECT * FROM (SELECT A.*, ROWNUM RN FROM (...) A WHERE ROWNUM <= N) WHERE RN > M；对 ROWNUM 截断再 ORDER BY 时截断发生在排序之前，需要排序后取前 N 行请写成 SELECT * FROM (SELECT ... ORDER BY ...) WHERE ROWNUM <= N。"}, s.executeSQL)
 	mcp.AddTool(srv, &mcp.Tool{Name: "execute_sql_file", Description: "读取并执行 SQL 文件，用于处理超长 SQL。文件路径必须位于 DB_SQL_FILE_ALLOWED_DIRS 白名单目录内。文件中的 SQL 注释会在校验和执行前剥离，字符串字面量内的内容不受影响。limit/offset 分页规则同 execute_sql：若文件中 SELECT 语句已使用 ROWNUM 分页，请不要再传 limit/offset，否则会被拦截报错。"}, s.executeSQLFile)
+	mcp.AddTool(srv, &mcp.Tool{Name: "explain_sql", Description: "查看 SQL 执行计划（EXPLAIN）。传入原 SQL，工具在校验安全后按当前数据库方言包装为执行计划查询并返回计划行。与 execute_sql 共用 Schema 白名单与安全审计。"}, s.explainSQL)
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_sql_file_allowed_dirs", Description: "获取 execute_sql_file 允许读取的 SQL 文件目录。"}, s.getAllowedDirs)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_tables", Description: "查询指定SCHEMA下的所有表，不指定则查询默认SCHEMA"}, s.listTables)
 	mcp.AddTool(srv, &mcp.Tool{Name: "describe_table", Description: "查询表结构：每列的名称、数据类型、是否可空、默认值、注释以及主键列。表名需与 list_tables 返回的名称一致；指定 schema 时必须位于允许的 SCHEMA 列表内。"}, s.describeTable)
@@ -443,6 +444,56 @@ func (s *Server) listTables(ctx context.Context, req *mcp.CallToolRequest, args 
 		return toolResult(errResp(err.Error(), nil))
 	}
 	return toolResult(resp("success", map[string]any{"data": tables, "count": len(tables), "schema": target}))
+}
+
+type explainSQLArgs struct {
+	SQL    string `json:"sql" jsonschema:"要分析的 SQL 语句（原 SQL，工具会包装为 EXPLAIN）"`
+	Schema string `json:"schema,omitempty" jsonschema:"目标 Schema（可选），不指定则使用当前 Schema"`
+}
+
+// explainSQL 在安全校验后按数据库方言包装为执行计划查询，返回计划行。
+func (s *Server) explainSQL(ctx context.Context, req *mcp.CallToolRequest, args explainSQLArgs) (*mcp.CallToolResult, ToolOut, error) {
+	raw := strings.TrimSpace(args.SQL)
+	if raw == "" {
+		return toolResult(errResp("sql 参数不能为空", nil))
+	}
+	target, serr := s.resolveTargetSchema(req, args.Schema, "查询")
+	if serr != "" {
+		return toolResult(errResp(serr, nil))
+	}
+	sqlText := sqlguard.StripComments(raw)
+	if err := sqlguard.ValidateSQLSecurity(sqlText, s.guardOpts(req)); err != "" {
+		s.log.Warn("EXPLAIN 安全拦截", "reason", err, "sql", truncate(raw, 200))
+		return toolResult(errResp(err, nil))
+	}
+	if s.cfg.ReadOnly {
+		if err := sqlguard.ReadOnlyError(sqlText); err != "" {
+			return toolResult(errResp(err, nil))
+		}
+	}
+
+	d := s.store.Dialect()
+	planSQL := d.ExplainSQL(sqlText)
+	if d.Name() == "oracle" {
+		// Oracle 的 EXPLAIN PLAN FOR 不返回结果集，先执行再查询 PLAN_TABLE 的显示结果。
+		if _, err := s.store.Exec(ctx, target, planSQL); err != nil {
+			s.log.Error("生成 Oracle 执行计划失败", "err", err)
+			return toolResult(errResp(err.Error(), nil))
+		}
+		planSQL = "SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY())"
+	}
+	rows, cols, err := s.store.QueryLimit(ctx, target, planSQL, s.cfg.MaxQueryRows)
+	if err != nil {
+		s.log.Error("查询执行计划失败", "err", err)
+		return toolResult(errResp(err.Error(), nil))
+	}
+	data := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		data = append(data, map[string]any(r))
+	}
+	return toolResult(resp("success", map[string]any{
+		"data": data, "count": len(data), "columns": cols, "schema": target,
+	}))
 }
 
 type describeTableArgs struct {

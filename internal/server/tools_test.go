@@ -86,8 +86,8 @@ func TestToolRegistration(t *testing.T) {
 	}
 	want := map[string]bool{
 		"test_connection": true, "execute_sql": true, "execute_sql_file": true,
-		"get_sql_file_allowed_dirs": true,
-		"list_tables":               true, "describe_table": true, "count_tables": true,
+		"get_sql_file_allowed_dirs": true, "explain_sql": true,
+		"list_tables": true, "describe_table": true, "count_tables": true,
 		"switch_schema": true,
 	}
 	for _, tool := range res.Tools {
@@ -99,8 +99,8 @@ func TestToolRegistration(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("missing tools: %v", want)
 	}
-	if len(res.Tools) != 8 {
-		t.Fatalf("expected 8 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 9 {
+		t.Fatalf("expected 9 tools, got %d", len(res.Tools))
 	}
 }
 
@@ -168,6 +168,20 @@ func TestSchemaAndSecurityTools(t *testing.T) {
 	out = callTool(t, srv, "describe_table", map[string]any{"table": "T", "schema": "OTHER"})
 	if out["status"] != "error" {
 		t.Fatalf("expected describe_table schema rejected: %v", out)
+	}
+
+	// explain_sql 安全校验：空 SQL、跨库 SQL、非白名单 Schema 均应拒绝，不触达数据库。
+	out = callTool(t, srv, "explain_sql", map[string]any{"sql": ""})
+	if out["status"] != "error" {
+		t.Fatalf("expected empty explain SQL rejected: %v", out)
+	}
+	out = callTool(t, srv, "explain_sql", map[string]any{"sql": "SELECT * FROM OTHER.T"})
+	if out["status"] != "error" {
+		t.Fatalf("expected cross-schema explain rejected: %v", out)
+	}
+	out = callTool(t, srv, "explain_sql", map[string]any{"sql": "SELECT 1", "schema": "OTHER"})
+	if out["status"] != "error" {
+		t.Fatalf("expected explain schema rejected: %v", out)
 	}
 }
 

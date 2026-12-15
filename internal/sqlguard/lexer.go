@@ -42,7 +42,7 @@ func (t Token) IsIdentifier() bool {
 func SplitStatements(sql string) []string {
 	var statements []string
 	start := 0
-	inSingle, inDouble, inLine, inBlock := false, false, false, false
+	inSingle, inDouble, inLine, inBlock, inHash := false, false, false, false, false
 
 	for i := 0; i < len(sql); i++ {
 		ch := sql[i]
@@ -51,9 +51,9 @@ func SplitStatements(sql string) []string {
 			nxt = sql[i+1]
 		}
 
-		if inLine {
+		if inLine || inHash {
 			if ch == '\n' {
-				inLine = false
+				inLine, inHash = false, false
 			}
 			continue
 		}
@@ -88,6 +88,8 @@ func SplitStatements(sql string) []string {
 		case ch == '-' && nxt == '-':
 			inLine = true
 			i++
+		case isHashCommentStart(sql, i):
+			inHash = true
 		case ch == '/' && nxt == '*':
 			inBlock = true
 			i++
@@ -108,7 +110,20 @@ func SplitStatements(sql string) []string {
 	return statements
 }
 
-// StripComments 剥离 SQL 中的 -- 与 /* */ 注释，保留字符串字面量和引号标识符中的内容。
+// isHashCommentStart 判断 sql[i] 是否为 MySQL 风格的 '#' 行注释起点。
+// 当 '#' 紧跟在标识符字符之后（如 T#1）时视为标识符的一部分，不当作注释。
+func isHashCommentStart(sql string, i int) bool {
+	if i < 0 || i >= len(sql) || sql[i] != '#' {
+		return false
+	}
+	if i == 0 {
+		return true
+	}
+	prev, _ := utf8.DecodeLastRuneInString(sql[:i])
+	return !(prev == '_' || prev == '$' || prev == '#' || unicode.IsLetter(prev) || unicode.IsDigit(prev))
+}
+
+// StripComments 剥离 SQL 中的 --、# 与 /* */ 注释，保留字符串字面量和引号标识符中的内容。
 // 块注释替换为一个空格，换行符保留，避免相邻 Token 粘连。
 func StripComments(sql string) string {
 	var b strings.Builder
@@ -152,6 +167,14 @@ func StripComments(sql string) string {
 			b.WriteByte(ch)
 		case ch == '-' && nxt == '-':
 			i += 2
+			for i < len(sql) && sql[i] != '\r' && sql[i] != '\n' {
+				i++
+			}
+			if i < len(sql) {
+				b.WriteByte(sql[i])
+			}
+		case isHashCommentStart(sql, i):
+			i++
 			for i < len(sql) && sql[i] != '\r' && sql[i] != '\n' {
 				i++
 			}
@@ -263,6 +286,17 @@ func Tokenize(sql string) []Token {
 				end = n
 			} else {
 				end = i + 2 + end
+			}
+			tokens = append(tokens, Token{TokComment, sql[i:end]})
+			i = end
+			continue
+		}
+		if isHashCommentStart(sql, i) {
+			end := strings.IndexByte(sql[i+1:], '\n')
+			if end == -1 {
+				end = n
+			} else {
+				end = i + 1 + end
 			}
 			tokens = append(tokens, Token{TokComment, sql[i:end]})
 			i = end

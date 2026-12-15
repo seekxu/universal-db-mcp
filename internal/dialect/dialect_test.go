@@ -157,3 +157,23 @@ func TestDescribeTableSQL(t *testing.T) {
 		t.Fatalf("expected escaped table name: %s", sql)
 	}
 }
+
+// TestExplainSQL 校验各方言的执行计划包装。
+func TestExplainSQL(t *testing.T) {
+	cases := map[string]string{
+		"dm":       "EXPLAIN SELECT 1",
+		"mysql":    "EXPLAIN SELECT 1",
+		"postgres": "EXPLAIN SELECT 1",
+		"oracle":   "EXPLAIN PLAN FOR SELECT 1",
+		"sqlite":   "EXPLAIN QUERY PLAN SELECT 1",
+	}
+	for dbType, want := range cases {
+		d, err := Get(dbType)
+		if err != nil {
+			t.Fatalf("%s: %v", dbType, err)
+		}
+		if got := d.ExplainSQL("SELECT 1"); got != want {
+			t.Errorf("%s ExplainSQL = %q, want %q", dbType, got, want)
+		}
+	}
+}

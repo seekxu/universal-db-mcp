@@ -38,3 +38,6 @@ func (sqliteDialect) DescribeTableSQL(_, table string) string {
 }
 
 func (sqliteDialect) PrimaryKeySQL(_, _ string) string { return "" }
+
+// ExplainSQL 使用 SQLite 的 EXPLAIN QUERY PLAN。
+func (sqliteDialect) ExplainSQL(sqlText string) string { return "EXPLAIN QUERY PLAN " + sqlText }

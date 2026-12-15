@@ -384,6 +384,64 @@ func isCommentOnObjectChain(tokens []Token, i int) bool {
 	return false
 }
 
+// showSchemaError 校验 SHOW 语句中的跨库/跨 Schema 目标：
+//   - SHOW DATABASES / SHOW SCHEMAS：直接拦截（列举全部库名）；
+//   - SHOW ... FROM/IN <schema>：目标必须在允许列表内。
+//
+// 注意 SHOW TABLES / SHOW TABLES FROM APP（本库）等正常用法不受影响。
+func showSchemaError(tokens []Token, opts Options, allowed []string) string {
+	if len(tokens) == 0 || tokens[0].Upper() != "SHOW" {
+		return ""
+	}
+	if len(tokens) > 1 {
+		second := tokens[1].Upper()
+		if second == "DATABASES" || second == "SCHEMAS" {
+			return "安全性限制：禁止列举全部数据库/SCHEMA（SHOW DATABASES / SHOW SCHEMAS）"
+		}
+		// SHOW [FULL|OPEN] TABLES / SHOW TABLE STATUS 的 FROM/IN 后是库名；
+		// SHOW COLUMNS/INDEX/FIELDS FROM x 中的 x 是当前库的表名，不能按 schema 校验。
+		isTableListing := false
+		for _, t := range tokens[1:min(len(tokens), 4)] {
+			if t.Upper() == "TABLES" {
+				isTableListing = true
+				break
+			}
+		}
+		if second == "TABLE" && len(tokens) > 2 && tokens[2].Upper() == "STATUS" {
+			isTableListing = true
+		}
+		if !isTableListing {
+			return ""
+		}
+	}
+	for i := 0; i+1 < len(tokens); i++ {
+		upper := tokens[i].Upper()
+		if upper != "FROM" && upper != "IN" {
+			continue
+		}
+		if !tokens[i+1].IsIdentifier() {
+			continue
+		}
+		name := tokens[i+1].Value
+		qu := strings.ToUpper(name)
+		if len(allowed) > 0 {
+			ok := false
+			for _, s := range allowed {
+				if s == qu {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return "安全性限制：禁止跨SCHEMA操作，'" + name + "' 不在允许列表中"
+			}
+		} else if defaultUpper := strings.ToUpper(opts.DefaultSchema); qu != defaultUpper {
+			return "安全性限制：禁止跨SCHEMA操作。仅允许操作模式: " + defaultUpper
+		}
+	}
+	return ""
+}
+
 // commentOnSchemaError 校验 COMMENT ON 后对象名链的 Schema 前缀是否在白名单内。
 // 例如 COMMENT ON COLUMN SCHEMA.TABLE.COLUMN 的第一段必须是允许的 Schema；
 // COMMENT ON TABLE SCHEMA.TABLE 同理。
@@ -465,6 +523,9 @@ func ValidateSQLSecurity(sql string, opts Options) string {
 	}
 	allowed := opts.allowedUpper()
 	if err := metadataOwnerFilterError(tokens, opts, allowed); err != "" {
+		return err
+	}
+	if err := showSchemaError(tokens, opts, allowed); err != "" {
 		return err
 	}
 	if err := qualifiedIdentifierError(tokens, opts, allowed); err != "" {

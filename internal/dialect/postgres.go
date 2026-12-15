@@ -54,3 +54,5 @@ func (postgresDialect) PrimaryKeySQL(schema, table string) string {
 		"AND tc.table_schema = '" + quoteSQLString(schema) + "' AND tc.table_name = '" + quoteSQLString(table) + "' " +
 		"ORDER BY kcu.ordinal_position"
 }
+
+func (postgresDialect) ExplainSQL(sqlText string) string { return "EXPLAIN " + sqlText }

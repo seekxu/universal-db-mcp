@@ -23,6 +23,8 @@ type Dialect interface {
 	// PrimaryKeySQL 返回查询表主键列名的 SQL（结果列 COLUMN_NAME）；返回空字符串表示主键已包含在
 	// DescribeTableSQL 的 COLUMN_KEY 中（如 MySQL/SQLite）。
 	PrimaryKeySQL(schema, table string) string
+	// ExplainSQL 包装 SQL 为执行计划查询（SQLite 使用 EXPLAIN QUERY PLAN，其余使用 EXPLAIN）。
+	ExplainSQL(sqlText string) string
 }
 
 // VersionAware 可选接口：方言的分页等语法随数据库版本变化时可实现。
