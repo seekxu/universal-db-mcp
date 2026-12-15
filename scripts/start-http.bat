@@ -1,15 +1,16 @@
 @echo off
 setlocal EnableExtensions
-rem Start universal-db-mcp in HTTP mode (Windows)
-rem Usage: start-http.bat [--addr 127.0.0.1:18765]
+rem Start universal-db-mcp in HTTP mode, running in background without a console window (Windows).
+rem Usage: start-http.bat [--addr 127.0.0.1:18765] [--foreground]
 rem Config source order: scripts\.env -> scripts\.env.example -> system environment.
+rem The listen address comes from DB_HTTP_ADDR in the config above, or passed as --addr on command line.
 
 set "SCRIPT_DIR=%~dp0"
 set "ROOT_DIR=%SCRIPT_DIR%.."
 set "EXE=%ROOT_DIR%\bin\universal-db-mcp.exe"
 
 if not exist "%EXE%" (
-    echo [ERROR] Not found "%EXE%". Please build first: go build -o bin\universal-db-mcp.exe ./cmd/universal-db-mcp
+    echo [ERROR] Not found "%EXE%". Please build first: go build -o bin\universal-db-mcp.exe ./cmd\universal-db-mcp
     exit /b 1
 )
 
@@ -21,10 +22,27 @@ if not defined ENV_FILE (
     exit /b 1
 )
 
-if "%DB_HTTP_ADDR%"=="" set "DB_HTTP_ADDR=127.0.0.1:18765"
+set "LOG_FILE=%SCRIPT_DIR%universal-db-mcp.log"
+
+rem Pass --foreground to run in foreground (shows window and logs); default runs in background without window.
+set "BG=--background"
+if /i "%~1"=="--foreground" (
+    set "BG="
+    shift
+    goto :run
+)
+:run
 
 echo [INFO] Config file: %ENV_FILE%
-echo [INFO] Starting HTTP mode: %EXE% --transport http --addr %DB_HTTP_ADDR%
+if defined BG (
+    echo [INFO] Starting HTTP mode in background, log: %LOG_FILE%
+) else (
+    echo [INFO] Starting HTTP mode in foreground
+)
 
-"%EXE%" --transport http --addr "%DB_HTTP_ADDR%" --env-file "%ENV_FILE%" %*
+if defined BG (
+    "%EXE%" --transport http --background --env-file "%ENV_FILE%" --log-file "%LOG_FILE%" %*
+) else (
+    "%EXE%" --transport http --env-file "%ENV_FILE%" %*
+)
 exit /b %ERRORLEVEL%

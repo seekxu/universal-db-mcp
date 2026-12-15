@@ -160,15 +160,29 @@ MCP 端点为 `POST http://127.0.0.1:18765/mcp`（Streamable HTTP）。
 universal-db-mcp --transport http --env-file scripts/.env
 ```
 
+### 后台运行（无窗口）
+
+HTTP 模式支持 `--background`：以无控制台窗口的方式在后台运行，日志写入 `--log-file` 指定的文件（默认是可执行文件同目录的 `universal-db-mcp.log`），同时在日志同目录写出 `universal-db-mcp.pid` 便于停止。
+
+```bash
+universal-db-mcp --transport http --background --env-file scripts/.env --log-file scripts/universal-db-mcp.log
+```
+
+- Windows 使用 `HideWindow` 隐藏窗口，Linux/macOS 使用 `setsid` 脱离终端会话，父进程输出启动结果后立即返回；
+- `--background` 仅对 HTTP 模式有效（stdio 模式需要 stdin/stdout 与 MCP 客户端通信）；
+- 停止后台服务：Windows 运行 `scripts/stop-http.bat`，Linux/macOS 运行 `scripts/stop-http.sh`（优先按 pid 文件精确结束，其次按命令行特征查找）。
+
 ## 启动脚本（scripts/）
 
 `scripts/` 目录提供各系统的启动脚本，数据库等参数统一写在 `scripts/.env`（首次使用复制 `.env.example` 为 `.env` 并修改）：
 
 | 文件 | 系统 | 说明 |
 | --- | --- | --- |
-| `scripts/start-http.bat` | Windows | 启动 HTTP 模式，地址读取 `DB_HTTP_ADDR`（默认 `127.0.0.1:18765`） |
+| `scripts/start-http.bat` | Windows | 后台（无窗口）启动 HTTP 模式，日志写 `scripts/universal-db-mcp.log`；加 `--foreground` 可前台运行 |
+| `scripts/stop-http.bat` | Windows | 停止 start-http.bat 启动的后台服务 |
 | `scripts/start-stdio.bat` | Windows | 启动 stdio 模式，MCP 客户端配置 `command` 可直接指向它 |
-| `scripts/start-http.sh` | Linux / macOS | 启动 HTTP 模式 |
+| `scripts/start-http.sh` | Linux / macOS | 后台（脱离终端）启动 HTTP 模式，加 `--foreground` 可前台运行 |
+| `scripts/stop-http.sh` | Linux / macOS | 停止 start-http.sh 启动的后台服务 |
 | `scripts/start-stdio.sh` | Linux / macOS | 启动 stdio 模式 |
 | `scripts/.env.example` | - | 配置模板，包含数据库连接、HTTP、只读、超时等参数及注释 |
 

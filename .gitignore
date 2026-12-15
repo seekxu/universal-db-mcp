@@ -8,6 +8,12 @@ coverage.*
 scripts/.env
 .env
 
+# 后台运行生成的日志与 pid 文件
+scripts/universal-db-mcp.log
+scripts/universal-db-mcp.pid
+*.log
+*.pid
+
 # IDE / 编辑器
 .idea/
 .vscode/

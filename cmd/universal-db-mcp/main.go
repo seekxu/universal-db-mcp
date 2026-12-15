@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/seekxu/universal-db-mcp/internal/config"
+	"github.com/seekxu/universal-db-mcp/internal/daemon"
 	"github.com/seekxu/universal-db-mcp/internal/server"
 	"github.com/seekxu/universal-db-mcp/internal/version"
 )
@@ -29,6 +31,8 @@ func main() {
 	transportFlag := flag.String("transport", "", "传输方式: stdio 或 http（默认读取 DB_TRANSPORT，否则 stdio）")
 	addrFlag := flag.String("addr", "", "HTTP 监听地址（默认读取 DB_HTTP_ADDR，否则 127.0.0.1:18765）")
 	envFileFlag := flag.String("env-file", "", "从 .env 文件加载环境变量（已存在的系统环境变量优先）")
+	backgroundFlag := flag.Bool("background", false, "以无窗口后台方式运行（仅 HTTP 模式有效；日志写入 --log-file）")
+	logFileFlag := flag.String("log-file", "", "后台运行的日志文件路径（默认写入可执行文件同目录的 universal-db-mcp.log）")
 	showVersion := flag.Bool("version", false, "显示版本号")
 	flag.Parse()
 	if *showVersion {
@@ -72,6 +76,37 @@ func main() {
 			initLogger(slog.LevelError)
 			slog.Error("HTTP 模式安全校验失败", "err", err)
 			os.Exit(1)
+		}
+	}
+
+	// HTTP 模式 + --background：以隐藏窗口方式重新拉起自身（去掉 --background），父进程立即退出。
+	// stdio 模式不支持后台运行（依赖 stdin/stdout 与 MCP 客户端通信）。
+	if *backgroundFlag && transport == "http" && !daemon.IsChild() {
+		logFile := *logFileFlag
+		if logFile == "" {
+			if exe, err := os.Executable(); err == nil {
+				logFile = filepath.Join(filepath.Dir(exe), daemon.LogFileName())
+			}
+		}
+		pid, err := daemon.Relaunch(os.Args[1:], daemon.Options{LogFile: logFile})
+		if err != nil {
+			initLogger(slog.LevelError)
+			slog.Error("后台启动失败", "err", err)
+			os.Exit(1)
+		}
+		fmt.Printf("universal-db-mcp 已在后台启动 (pid=%d)，日志: %s\n", pid, logFile)
+		return
+	} else if *backgroundFlag && transport == "stdio" && !daemon.IsChild() {
+		initLogger(slog.LevelError)
+		slog.Error("--background 仅支持 http 传输模式")
+		os.Exit(1)
+	}
+
+	// 后台子进程：写出 pid 文件，便于 stop 脚本精确停止；退出时清理。
+	// （子进程重新拉起时 --background 已被去掉，只能靠 daemon.IsChild() 判断。）
+	if daemon.IsChild() {
+		if pidPath, err := daemon.WritePIDFile(*logFileFlag); err == nil {
+			defer os.Remove(pidPath)
 		}
 	}
 
