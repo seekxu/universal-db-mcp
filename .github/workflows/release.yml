@@ -30,7 +30,7 @@ jobs:
             goos: windows
             goarch: amd64
             archive: zip
-          - os: macos-13
+          - os: macos-latest
             goos: darwin
             goarch: amd64
             archive: tar.gz
@@ -76,6 +76,12 @@ jobs:
           else
             BIN=universal-db-mcp
             export CGO_ENABLED=1
+            if [ "${{ matrix.goos }}" = "darwin" ] && [ "${{ matrix.goarch }}" = "amd64" ]; then
+              # macos-latest is arm64; cross-compile cgo for Intel with clang -arch.
+              export CC=clang
+              export CGO_CFLAGS="-arch x86_64"
+              export CGO_LDFLAGS="-arch x86_64"
+            fi
           fi
           mkdir -p dist/bin dist/scripts
           go build -trimpath -ldflags "-s -w" -o "dist/bin/$BIN" ./cmd/universal-db-mcp
@@ -85,11 +91,13 @@ jobs:
 
       - name: Package (zip)
         if: matrix.archive == 'zip'
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cd dist
-          zip -r "../universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.zip" bin scripts
+          $ErrorActionPreference = 'Stop'
+          $out = "universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.zip"
+          if (Test-Path $out) { Remove-Item $out -Force }
+          Compress-Archive -Path "dist/bin", "dist/scripts" -DestinationPath $out
+          Get-ChildItem $out | Select-Object Name, Length
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tar.gz'

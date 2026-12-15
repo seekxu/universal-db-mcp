@@ -9,11 +9,11 @@ import (
 
 func TestPIDFileNameFor(t *testing.T) {
 	cases := map[string]string{
-		"":                                PIDFileName(),
-		"scripts/universal-db-mcp.log":    "universal-db-mcp.pid",
-		"scripts/universal-db-mcp-w2.log": "universal-db-mcp-w2.pid",
-		`D:\x\universal-db-mcp.log`:       "universal-db-mcp.pid",
-		"foo":                             "foo.pid",
+		"": PIDFileName(),
+		filepath.Join("scripts", "universal-db-mcp.log"):    "universal-db-mcp.pid",
+		filepath.Join("scripts", "universal-db-mcp-w2.log"): "universal-db-mcp-w2.pid",
+		filepath.Join("D:", "x", "universal-db-mcp.log"):    "universal-db-mcp.pid",
+		"foo": "foo.pid",
 	}
 	for in, want := range cases {
 		if got := pidFileNameFor(in); got != want {
