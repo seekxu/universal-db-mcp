@@ -32,29 +32,29 @@ GOOS=linux GOARCH=amd64 go build -o bin/universal-db-mcp ./cmd/universal-db-mcp
 
 ## 环境变量
 
-优先使用通用变量；`DAMENG_*` 作为旧配置兼容别名保留（未设置 `DB_TYPE` 时默认按达梦运行）。
+统一使用 `DB_*` 变量（未设置 `DB_TYPE` 时默认按达梦运行）。
 
-| 变量名（通用） | 兼容别名 | 说明 | 必填 | 默认值 |
-| --- | --- | --- | --- | --- |
-| `DB_TYPE` | - | 数据库类型：`dm` / `mysql` / `postgres` / `oracle` / `sqlite` | 否 | `dm` |
-| `DB_HOST` | `DAMENG_HOST` | 主机地址（SQLite 下为数据库文件路径） | 是 | - |
-| `DB_PORT` | `DAMENG_PORT` | 端口 | 否 | 5236 / 3306 / 5432 / 1521 |
-| `DB_ORACLE_SID` | - | Oracle SID（可选；设置后以 SID 方式连接，否则 `DB_SCHEMA` 作为 service_name） | 否 | - |
-| `DB_ORACLE_VERSION` | - | Oracle 主版本号（如 `11`/`12`/`19`）；设置后强制使用该版本，跳过自动探测 | 否 | 自动探测 |
-| `DB_USER` | `DAMENG_USER` | 用户名 | 是（SQLite 除外） | - |
-| `DB_PASSWORD` | `DAMENG_PASSWORD` | 密码 | 是（SQLite 除外） | - |
-| `DB_SCHEMA` | `DAMENG_SCHEMA` | 默认 Schema / Database | 是（SQLite 默认 `main`） | - |
-| `DB_ALLOWED_SCHEMAS` | `DAMENG_ALLOWED_SCHEMAS` | 允许访问的 Schema/Database 列表（逗号分隔） | 否 | 仅 `DB_SCHEMA` |
-| `DB_READ_ONLY` | `DAMENG_READ_ONLY` | 只读模式（true/false） | 否 | false |
-| `DB_LOG_LEVEL` | `DAMENG_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 | INFO |
-| `DB_SQL_FILE_ALLOWED_DIRS` | `DAMENG_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表 | 否 | 当前工作目录 |
-| `DB_TRANSPORT` | `DAMENG_TRANSPORT` | 传输方式：`stdio` 或 `http` | 否 | stdio |
-| `DB_HTTP_ADDR` | `DAMENG_HTTP_ADDR` | HTTP 监听地址 | 否 | `127.0.0.1:18765` |
-| `DB_HTTP_TOKEN` | `DAMENG_HTTP_TOKEN` | HTTP 模式 Bearer Token；监听非回环地址时必填 | 否 | 空（仅本机回环可无 token） |
-| `DB_MAX_QUERY_ROWS` | `DAMENG_MAX_QUERY_ROWS` | 单次查询返回的最大行数 | 否 | 1000 |
-| `DB_QUERY_TIMEOUT` | `DAMENG_QUERY_TIMEOUT` | 单次数据库操作超时（秒） | 否 | 60 |
-| `DB_SESSION_TIMEOUT` | `DAMENG_SESSION_TIMEOUT` | HTTP 空闲会话超时（分钟） | 否 | 30 |
-| `DB_MAX_OPEN_CONNS` | `DAMENG_MAX_OPEN_CONNS` | 每个 Schema 连接池的最大连接数 | 否 | 8 |
+| 变量名 | 说明 | 必填 | 默认值 |
+| --- | --- | --- | --- |
+| `DB_TYPE` | 数据库类型：`dm` / `mysql` / `postgres` / `oracle` / `sqlite` | 否 | `dm` |
+| `DB_HOST` | 主机地址（SQLite 下为数据库文件路径） | 是 | - |
+| `DB_PORT` | 端口 | 否 | 5236 / 3306 / 5432 / 1521 |
+| `DB_ORACLE_SID` | Oracle SID（可选；设置后以 SID 方式连接，否则 `DB_SCHEMA` 作为 service_name） | 否 | - |
+| `DB_ORACLE_VERSION` | Oracle 主版本号（如 `11`/`12`/`19`）；设置后强制使用该版本，跳过自动探测 | 否 | 自动探测 |
+| `DB_USER` | 用户名 | 是（SQLite 除外） | - |
+| `DB_PASSWORD` | 密码 | 是（SQLite 除外） | - |
+| `DB_SCHEMA` | 默认 Schema / Database | 是（SQLite 默认 `main`） | - |
+| `DB_ALLOWED_SCHEMAS` | 允许访问的 Schema/Database 列表（逗号分隔） | 否 | 仅 `DB_SCHEMA` |
+| `DB_READ_ONLY` | 只读模式（true/false） | 否 | false |
+| `DB_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 | INFO |
+| `DB_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表 | 否 | 当前工作目录 |
+| `DB_TRANSPORT` | 传输方式：`stdio` 或 `http` | 否 | stdio |
+| `DB_HTTP_ADDR` | HTTP 监听地址 | 否 | `127.0.0.1:18765` |
+| `DB_HTTP_TOKEN` | HTTP 模式 Bearer Token；监听非回环地址时必填 | 否 | 空（仅本机回环可无 token） |
+| `DB_MAX_QUERY_ROWS` | 单次查询返回的最大行数 | 否 | 1000 |
+| `DB_QUERY_TIMEOUT` | 单次数据库操作超时（秒） | 否 | 60 |
+| `DB_SESSION_TIMEOUT` | HTTP 空闲会话超时（分钟） | 否 | 30 |
+| `DB_MAX_OPEN_CONNS` | 每个 Schema 连接池的最大连接数 | 否 | 8 |
 
 也可以通过命令行参数覆盖传输设置：
 
@@ -223,7 +223,7 @@ universal-db-mcp --transport http --env-file scripts/.env
 
 ```
 cmd/universal-db-mcp/  程序入口（stdio / HTTP 传输、鉴权中间件、日志）
-internal/config/       环境变量与配置解析（通用变量 + DAMENG_* 兼容别名、.env 文件加载）
+internal/config/       环境变量与配置解析（.env 文件加载）
 internal/dialect/      数据库方言抽象与 dm/mysql/postgres/oracle/sqlite 实现
 internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全审计
 internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行

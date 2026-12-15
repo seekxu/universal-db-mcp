@@ -19,7 +19,7 @@ import (
 )
 
 // Store 管理数据库连接与按会话隔离的 Schema/Database 状态。
-// 会话键为空（stdio 模式或未携带会话标识的调用）时回退到默认 Schema（DAMENG_SCHEMA）。
+// 会话键为空（stdio 模式或未携带会话标识的调用）时回退到默认 Schema（DB_SCHEMA）。
 type Store struct {
 	cfg      *config.Config
 	dialect  dialect.Dialect
@@ -32,7 +32,7 @@ type Store struct {
 	pools  map[string]*sql.DB // schema（大写规范化）-> 连接池
 }
 
-// New 创建 Store，按配置的数据库类型选择方言，初始 Schema 为配置中的 DB_SCHEMA/DAMENG_SCHEMA。
+// New 创建 Store，按配置的数据库类型选择方言，初始 Schema 为配置中的 DB_SCHEMA。
 func New(cfg *config.Config) (*Store, error) {
 	d, err := dialect.Get(cfg.DBType)
 	if err != nil {
@@ -102,10 +102,10 @@ func (s *Store) CurrentSchema(sessionID string) string {
 	return s.cfg.Schema
 }
 
-// SwitchSchema 切换指定会话当前操作 Schema，必须在允许列表内且已配置 DAMENG_ALLOWED_SCHEMAS。
+// SwitchSchema 切换指定会话当前操作 Schema，必须在允许列表内且已配置 DB_ALLOWED_SCHEMAS。
 func (s *Store) SwitchSchema(sessionID, schema string) error {
 	if len(s.cfg.AllowedSchemas) == 0 {
-		return fmt.Errorf("未启用多SCHEMA模式。请设置 DAMENG_ALLOWED_SCHEMAS 环境变量以启用")
+		return fmt.Errorf("未启用多SCHEMA模式。请设置 DB_ALLOWED_SCHEMAS 环境变量以启用")
 	}
 	if !s.cfg.IsAllowedSchema(schema) {
 		return fmt.Errorf("安全性限制：'%s' 不在允许的SCHEMA列表中。允许: %s", schema, strings.Join(s.cfg.AllowedSchemas, ", "))

@@ -31,10 +31,10 @@ func TestPlanStatement(t *testing.T) {
 }
 
 func TestResolveSQLFile(t *testing.T) {
-	t.Setenv("DAMENG_HOST", "127.0.0.1")
-	t.Setenv("DAMENG_USER", "SYSDBA")
-	t.Setenv("DAMENG_PASSWORD", "x")
-	t.Setenv("DAMENG_SCHEMA", "APP")
+	t.Setenv("DB_HOST", "127.0.0.1")
+	t.Setenv("DB_USER", "SYSDBA")
+	t.Setenv("DB_PASSWORD", "x")
+	t.Setenv("DB_SCHEMA", "APP")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)

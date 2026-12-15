@@ -47,7 +47,7 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		initLogger(slog.LevelError)
-		slog.Error("数据库配置缺失，请设置 DB_HOST / DB_USER / DB_PASSWORD（或兼容的 DAMENG_* 变量）", "err", err)
+		slog.Error("数据库配置缺失，请设置 DB_HOST / DB_USER / DB_PASSWORD", "err", err)
 		os.Exit(1)
 	}
 	initLogger(cfg.LogLevel)

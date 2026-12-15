@@ -183,32 +183,21 @@ func defaultPort(dbType string) int {
 	}
 }
 
-// Load 从环境变量加载配置。优先使用通用 DB_* 变量，同时兼容 DAMENG_* 旧变量。
+// Load 从环境变量加载配置，统一使用 DB_* 变量。
 func Load() (*Config, error) {
-	// 未显式配置 DB_TYPE 时，若存在 DAMENG_* 变量则继续按达梦运行，保持向后兼容。
 	dbTypeRaw := envFirst("DB_TYPE")
 	if dbTypeRaw == "" {
-		if envFirst("DAMENG_HOST", "DAMENG_USER", "DAMENG_PASSWORD") != "" {
-			dbTypeRaw = "dm"
-		} else {
-			dbTypeRaw = "dm"
-		}
+		dbTypeRaw = "dm"
 	}
 	dbType := NormalizeDBType(dbTypeRaw)
 
-	host := envFirst("DB_HOST", "DAMENG_HOST")
-	user := envFirst("DB_USER", "DAMENG_USER")
-	password := ""
-	for _, k := range []string{"DB_PASSWORD", "DAMENG_PASSWORD"} {
-		if v, ok := os.LookupEnv(k); ok && v != "" {
-			password = v
-			break
-		}
-	}
-	schema := envFirst("DB_SCHEMA", "DAMENG_SCHEMA")
-	port := envInt(defaultPort(dbType), "DB_PORT", "DAMENG_PORT")
+	host := envFirst("DB_HOST")
+	user := envFirst("DB_USER")
+	password := envFirst("DB_PASSWORD")
+	schema := envFirst("DB_SCHEMA")
+	port := envInt(defaultPort(dbType), "DB_PORT")
 
-	allowed := parseAllowedSchemas(envFirst("DB_ALLOWED_SCHEMAS", "DAMENG_ALLOWED_SCHEMAS"))
+	allowed := parseAllowedSchemas(envFirst("DB_ALLOWED_SCHEMAS"))
 	if len(allowed) > 0 && schema != "" {
 		upper := strings.ToUpper(schema)
 		found := false
@@ -224,7 +213,7 @@ func Load() (*Config, error) {
 		}
 	}
 
-	dirs := splitPathList(envFirst("DB_SQL_FILE_ALLOWED_DIRS", "DAMENG_SQL_FILE_ALLOWED_DIRS"))
+	dirs := splitPathList(envFirst("DB_SQL_FILE_ALLOWED_DIRS"))
 	if len(dirs) == 0 {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -233,11 +222,11 @@ func Load() (*Config, error) {
 		dirs = []string{filepath.Clean(cwd)}
 	}
 
-	transport := strings.ToLower(envFirst("DB_TRANSPORT", "DAMENG_TRANSPORT"))
+	transport := strings.ToLower(envFirst("DB_TRANSPORT"))
 	if transport == "" {
 		transport = "stdio"
 	}
-	httpAddr := envFirst("DB_HTTP_ADDR", "DAMENG_HTTP_ADDR")
+	httpAddr := envFirst("DB_HTTP_ADDR")
 	if httpAddr == "" {
 		httpAddr = "127.0.0.1:18765"
 	}
@@ -252,16 +241,16 @@ func Load() (*Config, error) {
 		OracleSID:      envFirst("DB_ORACLE_SID"),
 		OracleVersion:  envInt(0, "DB_ORACLE_VERSION"),
 		AllowedSchemas: allowed,
-		ReadOnly:       envBool("DB_READ_ONLY", "DAMENG_READ_ONLY"),
-		LogLevel:       parseLogLevel(envFirst("DB_LOG_LEVEL", "DAMENG_LOG_LEVEL")),
+		ReadOnly:       envBool("DB_READ_ONLY"),
+		LogLevel:       parseLogLevel(envFirst("DB_LOG_LEVEL")),
 		SQLFileDirs:    dirs,
 		Transport:      transport,
 		HTTPAddr:       httpAddr,
-		HTTPToken:      envFirst("DB_HTTP_TOKEN", "DAMENG_HTTP_TOKEN"),
-		MaxQueryRows:   envInt(1000, "DB_MAX_QUERY_ROWS", "DAMENG_MAX_QUERY_ROWS"),
-		QueryTimeout:   envInt(60, "DB_QUERY_TIMEOUT", "DAMENG_QUERY_TIMEOUT"),
-		SessionTimeout: envInt(30, "DB_SESSION_TIMEOUT", "DAMENG_SESSION_TIMEOUT"),
-		MaxOpenConns:   envInt(8, "DB_MAX_OPEN_CONNS", "DAMENG_MAX_OPEN_CONNS"),
+		HTTPToken:      envFirst("DB_HTTP_TOKEN"),
+		MaxQueryRows:   envInt(1000, "DB_MAX_QUERY_ROWS"),
+		QueryTimeout:   envInt(60, "DB_QUERY_TIMEOUT"),
+		SessionTimeout: envInt(30, "DB_SESSION_TIMEOUT"),
+		MaxOpenConns:   envInt(8, "DB_MAX_OPEN_CONNS"),
 	}
 
 	var missing []string
@@ -353,7 +342,7 @@ func IsLoopbackAddr(addr string) bool {
 // ValidateHTTPSecurity 校验 HTTP 模式安全约束：非回环地址监听时必须配置 token。
 func (c *Config) ValidateHTTPSecurity() error {
 	if c.HTTPToken == "" && !IsLoopbackAddr(c.HTTPAddr) {
-		return fmt.Errorf("HTTP 模式监听地址 %s 并非仅本机回环地址，必须设置 DB_HTTP_TOKEN（或 DAMENG_HTTP_TOKEN）环境变量后再启动（或改用 127.0.0.1/<端口> 仅本机监听）", c.HTTPAddr)
+		return fmt.Errorf("HTTP 模式监听地址 %s 并非仅本机回环地址，必须设置 DB_HTTP_TOKEN 环境变量后再启动（或改用 127.0.0.1/<端口> 仅本机监听）", c.HTTPAddr)
 	}
 	return nil
 }
