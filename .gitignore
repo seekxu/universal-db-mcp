@@ -6,7 +6,11 @@ coverage.*
 
 # 本地环境变量（可能含数据库密码，不要提交）
 scripts/.env
+scripts/.env.*
+!scripts/.env.example
 .env
+.env.*
+!.env.example
 
 # 后台运行生成的日志与 pid 文件
 scripts/universal-db-mcp.log

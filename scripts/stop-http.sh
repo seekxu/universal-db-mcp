@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # 停止由 start-http.sh 启动的后台 universal-db-mcp HTTP 服务（Linux / macOS）。
+# 用法：bash stop-http.sh [实例名]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PID_FILE="$SCRIPT_DIR/universal-db-mcp.pid"
+INSTANCE="${1:-}"
+
+if [ -n "$INSTANCE" ]; then
+    PID_FILE="$SCRIPT_DIR/universal-db-mcp-$INSTANCE.pid"
+else
+    PID_FILE="$SCRIPT_DIR/universal-db-mcp.pid"
+fi
 
 if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"

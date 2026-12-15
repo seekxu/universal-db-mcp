@@ -1,9 +1,20 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 rem Stop the universal-db-mcp background HTTP server started by start-http.bat (Windows).
+rem
+rem Usage: stop-http.bat [instance]
+rem
+rem   instance   optional instance name; stops the instance started with the same name
+rem              (pid file universal-db-mcp-<name>.pid). Without instance, stops the default one.
 
 set "SCRIPT_DIR=%~dp0"
-set "PID_FILE=%SCRIPT_DIR%universal-db-mcp.pid"
+set "INSTANCE=%~1"
+
+if defined INSTANCE (
+    set "PID_FILE=%SCRIPT_DIR%universal-db-mcp-%INSTANCE%.pid"
+) else (
+    set "PID_FILE=%SCRIPT_DIR%universal-db-mcp.pid"
+)
 
 if exist "%PID_FILE%" (
     set "PID="

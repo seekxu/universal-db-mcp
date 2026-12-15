@@ -201,6 +201,26 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 
 脚本按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序取配置，`DB_HTTP_ADDR` 未设置时默认 `127.0.0.1:18765`。
 
+### 多实例
+
+脚本支持按实例名启动多个 HTTP 实例，每个实例用独立配置文件、日志和 pid 文件：
+
+```bat
+scripts\start-http.bat            :: 默认实例，读 scripts\.env，日志/pid 为默认名
+scripts\start-http.bat work2      :: 命名实例，读 scripts\.env.work2，日志 universal-db-mcp-work2.log / pid .pid
+scripts\stop-http.bat work2       :: 只停止 work2 实例
+```
+
+```bash
+bash start-http.sh            # 默认实例
+bash start-http.sh work2      # 命名实例
+bash stop-http.sh work2       # 只停止 work2
+```
+
+- 命名实例读取 `scripts/.env.<name>`（如 `.env.work2`），请从 `.env.example` 复制后修改其中 `DB_HTTP_ADDR` 为不同端口；
+- 每个实例生成独立的 `universal-db-mcp-<name>.log` 与 `.pid`；不带实例名时仍使用默认文件名；
+- 同一端口不能重复监听，若两个实例共用同一端口，后启动的那个会在日志中报 port already in use。
+
 安全约束：
 - 监听 `127.0.0.1` / `localhost` / `::1` 时可省略 `DB_HTTP_TOKEN`，此时仅本机可访问；
 - 监听 `0.0.0.0`、`:18765` 或其他非回环地址时必须设置 `DB_HTTP_TOKEN`，否则启动失败；

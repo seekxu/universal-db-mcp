@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # 启动 universal-db-mcp HTTP 模式（Linux / macOS），默认后台/脱离终端运行。
-# 用法：bash start-http.sh [--addr 127.0.0.1:18765] [--foreground]
-# 配置来源：优先 scripts/.env，其次 scripts/.env.example，最后系统环境变量。
+# 用法：bash start-http.sh [实例名] [--foreground] [其它二进制参数]
+#   实例名：可选；默认实例读 scripts/.env，日志/pid 用默认名；
+#           命名实例读 scripts/.env.<name>，日志/pid 为 universal-db-mcp-<name>.log/.pid。
+#           每个实例需在各自 .env 里配置不同的 DB_HTTP_ADDR 端口。
+# 配置来源：优先 scripts/.env[.<name>]，其次 scripts/.env.example，最后系统环境变量。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,24 +17,49 @@ if [ ! -f "$EXE" ]; then
     exit 1
 fi
 
-if [ -f "$SCRIPT_DIR/.env" ]; then
-    ENV_FILE="$SCRIPT_DIR/.env"
+INSTANCE=""
+FOREGROUND=0
+EXTRA=()
+for arg in "$@"; do
+    case "$arg" in
+        --foreground) FOREGROUND=1 ;;
+        -*) EXTRA+=("$arg") ;;
+        *)
+            if [ -z "$INSTANCE" ]; then
+                INSTANCE="$arg"
+            else
+                EXTRA+=("$arg")
+            fi
+            ;;
+    esac
+done
+
+if [ -n "$INSTANCE" ]; then
+    ENV_CANDIDATE="$SCRIPT_DIR/.env.$INSTANCE"
+    LOG_FILE="$SCRIPT_DIR/universal-db-mcp-$INSTANCE.log"
+else
+    ENV_CANDIDATE="$SCRIPT_DIR/.env"
+    LOG_FILE="$SCRIPT_DIR/universal-db-mcp.log"
+fi
+
+if [ -f "$ENV_CANDIDATE" ]; then
+    ENV_FILE="$ENV_CANDIDATE"
 elif [ -f "$SCRIPT_DIR/.env.example" ]; then
     ENV_FILE="$SCRIPT_DIR/.env.example"
 else
-    echo "[ERROR] 未找到 $SCRIPT_DIR/.env 或 .env.example，请先复制 .env.example 为 .env 并填写数据库参数" >&2
+    if [ -n "$INSTANCE" ]; then
+        echo "[ERROR] 未找到 $ENV_CANDIDATE，请先复制 .env.example 为 .env.$INSTANCE 并填写数据库参数" >&2
+    else
+        echo "[ERROR] 未找到 $SCRIPT_DIR/.env 或 .env.example，请先复制 .env.example 为 .env 并填写数据库参数" >&2
+    fi
     exit 1
 fi
 
-LOG_FILE="$SCRIPT_DIR/universal-db-mcp.log"
-
-if [ "${1:-}" = "--foreground" ]; then
-    shift
-    echo "[INFO] 使用配置文件: $ENV_FILE"
+echo "[INFO] 使用配置文件: $ENV_FILE"
+if [ "$FOREGROUND" = "1" ]; then
     echo "[INFO] 启动 HTTP 模式（前台）"
-    exec "$EXE" --transport http --env-file "$ENV_FILE" "$@"
+    exec "$EXE" --transport http --env-file "$ENV_FILE" "${EXTRA[@]}"
 fi
 
-echo "[INFO] 使用配置文件: $ENV_FILE"
 echo "[INFO] 后台启动 HTTP 模式，日志: $LOG_FILE"
-exec "$EXE" --transport http --background --env-file "$ENV_FILE" --log-file "$LOG_FILE" "$@"
+exec "$EXE" --transport http --background --env-file "$ENV_FILE" --log-file "$LOG_FILE" "${EXTRA[@]}"

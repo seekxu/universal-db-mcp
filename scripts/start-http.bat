@@ -1,9 +1,17 @@
 @echo off
 setlocal EnableExtensions
 rem Start universal-db-mcp in HTTP mode, running in background without a console window (Windows).
-rem Usage: start-http.bat [--addr 127.0.0.1:18765] [--foreground]
-rem Config source order: scripts\.env -> scripts\.env.example -> system environment.
-rem The listen address comes from DB_HTTP_ADDR in the config above, or passed as --addr on command line.
+rem
+rem Usage:
+rem   start-http.bat [instance] [--foreground] [extra binary flags]
+rem
+rem   instance     Optional instance name. Default uses scripts\.env with default log/pid names;
+rem                named instance reads scripts\.env.<name> and uses universal-db-mcp-<name>.log/.pid.
+rem                Each instance needs its own DB_HTTP_ADDR port in its .env file.
+rem   --foreground run in foreground (shows window and logs) instead of background.
+rem
+rem Config source order: scripts\.env[.<name>] -> scripts\.env.example -> system environment.
+rem Extra flags (e.g. --addr 127.0.0.1:18766) are passed through to the binary unchanged.
 
 set "SCRIPT_DIR=%~dp0"
 set "ROOT_DIR=%SCRIPT_DIR%.."
@@ -14,35 +22,59 @@ if not exist "%EXE%" (
     exit /b 1
 )
 
+set "INSTANCE="
+set "FOREGROUND="
+set "PAYLOAD="
+
+:parse
+if "%~1"=="" goto :parsed
+if /i "%~1"=="--foreground" (
+    if not defined FOREGROUND set "FOREGROUND=1"
+    shift
+    goto :parse
+)
+rem First non-option argument is the instance name (only if it does not start with -).
+echo %~1 | findstr /b /c:"-" >nul
+if errorlevel 1 (
+    if not defined INSTANCE (
+        set "INSTANCE=%~1"
+        shift
+        goto :parse
+    )
+)
+rem Everything else is forwarded verbatim to the binary.
+set "PAYLOAD=%PAYLOAD% %1"
+shift
+goto :parse
+:parsed
+
+if defined INSTANCE (
+    set "ENV_CANDIDATE=%SCRIPT_DIR%.env.%INSTANCE%"
+    set "LOG_FILE=%SCRIPT_DIR%universal-db-mcp-%INSTANCE%.log"
+) else (
+    set "ENV_CANDIDATE=%SCRIPT_DIR%.env"
+    set "LOG_FILE=%SCRIPT_DIR%universal-db-mcp.log"
+)
+
 set "ENV_FILE="
-if exist "%SCRIPT_DIR%.env" set "ENV_FILE=%SCRIPT_DIR%.env"
+if exist "%ENV_CANDIDATE%" set "ENV_FILE=%ENV_CANDIDATE%"
 if not defined ENV_FILE if exist "%SCRIPT_DIR%.env.example" set "ENV_FILE=%SCRIPT_DIR%.env.example"
 if not defined ENV_FILE (
-    echo [ERROR] Neither "%SCRIPT_DIR%.env" nor ".env.example" was found. Copy .env.example to .env and fill in DB params first.
+    if defined INSTANCE (
+        echo [ERROR] Config "%ENV_CANDIDATE%" not found. Copy ".env.example" to ".env.%INSTANCE%" and fill in DB params first.
+    ) else (
+        echo [ERROR] Neither "%SCRIPT_DIR%.env" nor ".env.example" was found. Copy .env.example to .env and fill in DB params first.
+    )
     exit /b 1
 )
 
-set "LOG_FILE=%SCRIPT_DIR%universal-db-mcp.log"
-
-rem Pass --foreground to run in foreground (shows window and logs); default runs in background without window.
-set "BG=--background"
-if /i "%~1"=="--foreground" (
-    set "BG="
-    shift
-    goto :run
-)
-:run
-
 echo [INFO] Config file: %ENV_FILE%
-if defined BG (
-    echo [INFO] Starting HTTP mode in background, log: %LOG_FILE%
-) else (
+if defined FOREGROUND (
     echo [INFO] Starting HTTP mode in foreground
+    "%EXE%" --transport http --env-file "%ENV_FILE%"%PAYLOAD%
+    exit /b %ERRORLEVEL%
 )
 
-if defined BG (
-    "%EXE%" --transport http --background --env-file "%ENV_FILE%" --log-file "%LOG_FILE%" %*
-) else (
-    "%EXE%" --transport http --env-file "%ENV_FILE%" %*
-)
+echo [INFO] Starting HTTP mode in background, log: %LOG_FILE%
+"%EXE%" --transport http --background --env-file "%ENV_FILE%" --log-file "%LOG_FILE%"%PAYLOAD%
 exit /b %ERRORLEVEL%

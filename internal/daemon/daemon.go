@@ -89,24 +89,39 @@ func stripBackgroundFlag(args []string) []string {
 	return out
 }
 
-// LogFileName 返回日志文件名，如 universal-db-mcp.log。
+// LogFileName 返回默认日志文件名。
 func LogFileName() string {
 	return "universal-db-mcp.log"
 }
 
-// PIDFileName 返回 pid 文件名，如 universal-db-mcp.pid。
+// PIDFileName 返回默认 pid 文件名。
 func PIDFileName() string {
 	return "universal-db-mcp.pid"
 }
 
+// pidFileNameFor 由日志文件名派生对应的 pid 文件名（如 universal-db-mcp-work2.log -> universal-db-mcp-work2.pid），
+// 使多实例（不同日志文件）各自拥有独立的 pid 文件。
+func pidFileNameFor(logFile string) string {
+	if logFile == "" {
+		return PIDFileName()
+	}
+	base := filepath.Base(logFile)
+	ext := filepath.Ext(base)
+	if ext == "" {
+		return base + ".pid"
+	}
+	return strings.TrimSuffix(base, ext) + ".pid"
+}
+
 // WritePIDFile 在后台子进程中写出自己的 PID（用于 stop 脚本精确停止）。
-// 路径为日志文件同目录；logFile 为空时写到当前目录。
+// pid 文件名由 logFile 的文件名派生（同名 .log 换 .pid），保证多实例互不覆盖；
+// logFile 为空时写到当前目录的默认 pid 文件。
 func WritePIDFile(logFile string) (string, error) {
 	dir := "."
 	if logFile != "" {
 		dir = filepath.Dir(logFile)
 	}
-	path := filepath.Join(dir, PIDFileName())
+	path := filepath.Join(dir, pidFileNameFor(logFile))
 	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err != nil {
 		return "", err
 	}
