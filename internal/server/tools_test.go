@@ -87,7 +87,7 @@ func TestToolRegistration(t *testing.T) {
 	want := map[string]bool{
 		"test_connection": true, "execute_sql": true, "execute_sql_file": true,
 		"get_sql_file_allowed_dirs": true,
-		"list_tables":               true, "describe_table": true, "count_tables": true, "get_current_schema": true,
+		"list_tables":               true, "describe_table": true, "count_tables": true,
 		"switch_schema": true,
 	}
 	for _, tool := range res.Tools {
@@ -99,8 +99,8 @@ func TestToolRegistration(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("missing tools: %v", want)
 	}
-	if len(res.Tools) != 9 {
-		t.Fatalf("expected 9 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 8 {
+		t.Fatalf("expected 8 tools, got %d", len(res.Tools))
 	}
 }
 
@@ -108,14 +108,8 @@ func TestSchemaAndSecurityTools(t *testing.T) {
 	svc := newTestServer(t)
 	srv := svc.CreateMCPServer()
 
-	// 测试辅助：同一会话内连续调用（每次 callTool 都会新建内存会话，因此这里用固定会话名模拟）。
-	out := callTool(t, srv, "get_current_schema", nil)
-	if out["status"] != "success" || out["schema"] != "APP" {
-		t.Fatalf("unexpected get_current_schema: %v", out)
-	}
-
 	// 内存传输下会话 ID 为空/每次不同，switch 后当前会话应保持默认 Schema（回退语义）。
-	out = callTool(t, srv, "switch_schema", map[string]any{"schema": "BIZ"})
+	out := callTool(t, srv, "switch_schema", map[string]any{"schema": "BIZ"})
 	if out["status"] != "success" {
 		t.Fatalf("switch failed: %v", out)
 	}
@@ -218,19 +212,19 @@ func TestHTTPSessionIsolation(t *testing.T) {
 	if out := call(a, "switch_schema", map[string]any{"schema": "BIZ"}); out["status"] != "success" {
 		t.Fatalf("a switch failed: %v", out)
 	}
-	if out := call(a, "get_current_schema", nil); out["schema"] != "BIZ" {
-		t.Fatalf("a schema should be BIZ: %v", out)
+	if got := svc.store.CurrentSchema(a.ID()); got != "BIZ" {
+		t.Fatalf("a schema should be BIZ: %v", got)
 	}
-	if out := call(b, "get_current_schema", nil); out["schema"] != "APP" {
-		t.Fatalf("b schema should stay APP: %v", out)
+	if got := svc.store.CurrentSchema(b.ID()); got != "APP" {
+		t.Fatalf("b schema should stay APP: %v", got)
 	}
 
 	// B 切回/切到 APP，不影响 A。
 	if out := call(b, "switch_schema", map[string]any{"schema": "APP"}); out["status"] != "success" {
 		t.Fatalf("b switch failed: %v", out)
 	}
-	if out := call(a, "get_current_schema", nil); out["schema"] != "BIZ" {
-		t.Fatalf("a schema should still be BIZ: %v", out)
+	if got := svc.store.CurrentSchema(a.ID()); got != "BIZ" {
+		t.Fatalf("a schema should still be BIZ: %v", got)
 	}
 }
 

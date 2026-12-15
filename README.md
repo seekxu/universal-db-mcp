@@ -332,7 +332,7 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 ## 提供的工具
 
-服务器暴露以下 9 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
+服务器暴露以下 8 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
 
 ```json
 {
@@ -346,10 +346,12 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 ### `test_connection`
 
-测试数据库连接是否可用（实际执行一次连接/ Ping），返回当前 Schema、允许列表与只读状态。
+测试数据库连接是否可用（实际执行一次连接/ Ping），返回当前会话 Schema、启动时配置的允许 Schema 列表与只读状态。
 
 - 参数：无
-- 返回：`status`、`message`（`"数据库连接成功"`）、`schema`、`allowed_schemas`、`read_only`（`"是"`/`"否"`）
+- 返回：`status`、`message`（`"数据库连接成功"`）、`schema`（当前会话 Schema，空时显示 `"未指定"`）、`allowed_schemas`（数组，`DB_ALLOWED_SCHEMAS`；未配置时为 `[DB_SCHEMA]`）、`read_only`（bool）
+
+> 说明：`allowed_schemas` 是启动时确定的允许列表，不随 `switch_schema` 变化；`schema` 是当前会话正在操作的 Schema。
 
 ### `execute_sql`
 
@@ -441,13 +443,6 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 返回：`status`、`count`、`schema`。
 
-### `get_current_schema`
-
-获取当前会话正在使用的 Schema/Database、允许的 Schema 列表以及只读状态。
-
-- 参数：无
-- 返回：`status`、`schema`、`allowed_schemas`（数组）、`read_only`（bool）
-
 ### `switch_schema`
 
 切换**当前 MCP 会话**的当前 Schema（不影响其他会话）。仅在配置了 `DB_ALLOWED_SCHEMAS` 时可用，且目标必须在允许列表内。
@@ -490,7 +485,7 @@ internal/config/       环境变量与配置解析（.env 文件加载）
 internal/dialect/      数据库方言抽象与 dm/mysql/postgres/oracle/sqlite 实现
 internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全审计
 internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行
-internal/server/       9 个 MCP 工具的实现与注册
+internal/server/       8 个 MCP 工具的实现与注册
 internal/version/      版本号与服务名常量
 internal/daemon/       HTTP 后台运行（无窗口 / 脱离终端）与 pid 文件处理
 scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本与 .env.example

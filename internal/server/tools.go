@@ -21,7 +21,7 @@ import (
 // maxSQLFileSize 是 execute_sql_file 允许读取的 SQL 文件大小上限（50MB）。
 const maxSQLFileSize = 50 << 20
 
-// Server 封装 9 个 MCP 工具的实现。
+// Server 封装 8 个 MCP 工具的实现。
 type Server struct {
 	cfg   *config.Config
 	store *store.Store
@@ -66,7 +66,6 @@ func (s *Server) CreateMCPServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_tables", Description: "查询指定SCHEMA下的所有表，不指定则查询默认SCHEMA"}, s.listTables)
 	mcp.AddTool(srv, &mcp.Tool{Name: "describe_table", Description: "查询表结构：每列的名称、数据类型、是否可空、默认值、注释以及主键列。表名需与 list_tables 返回的名称一致；指定 schema 时必须位于允许的 SCHEMA 列表内。"}, s.describeTable)
 	mcp.AddTool(srv, &mcp.Tool{Name: "count_tables", Description: "统计指定SCHEMA下的表数量，不指定则统计默认SCHEMA"}, s.countTables)
-	mcp.AddTool(srv, &mcp.Tool{Name: "get_current_schema", Description: "获取当前配置的数据库 Schema/Database 及允许列表（达梦为 Schema，MySQL 为 Database，PostgreSQL 为 Schema，Oracle 为 Schema，SQLite 为 main）"}, s.getCurrentSchema)
 	mcp.AddTool(srv, &mcp.Tool{Name: "switch_schema", Description: "切换当前操作的SCHEMA（仅在配置了DB_ALLOWED_SCHEMAS时可用）"}, s.switchSchema)
 
 	return srv
@@ -129,19 +128,15 @@ func (s *Server) testConnection(ctx context.Context, req *mcp.CallToolRequest, _
 	if schemaInfo == "" {
 		schemaInfo = "未指定"
 	}
-	readOnly := "否"
-	if s.cfg.ReadOnly {
-		readOnly = "是"
-	}
-	allowedInfo := schemaInfo
-	if len(s.cfg.AllowedSchemas) > 0 {
-		allowedInfo = strings.Join(s.cfg.AllowedSchemas, ", ")
+	allowed := s.cfg.AllowedList()
+	if allowed == nil {
+		allowed = []string{}
 	}
 	return toolResult(resp("success", map[string]any{
 		"message":         "数据库连接成功",
 		"schema":          schemaInfo,
-		"allowed_schemas": allowedInfo,
-		"read_only":       readOnly,
+		"allowed_schemas": allowed,
+		"read_only":       s.cfg.ReadOnly,
 	}))
 }
 
@@ -523,19 +518,6 @@ func (s *Server) countTables(ctx context.Context, req *mcp.CallToolRequest, args
 		return toolResult(errResp(err.Error(), nil))
 	}
 	return toolResult(resp("success", map[string]any{"count": count, "schema": target}))
-}
-
-func (s *Server) getCurrentSchema(ctx context.Context, req *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, ToolOut, error) {
-	schema := s.store.CurrentSchema(sessionID(req))
-	if schema == "" {
-		return toolResult(errResp("安全性错误：尚未配置SCHEMA", nil))
-	}
-	allowed := s.cfg.AllowedList()
-	return toolResult(resp("success", map[string]any{
-		"schema":          schema,
-		"allowed_schemas": allowed,
-		"read_only":       s.cfg.ReadOnly,
-	}))
 }
 
 type switchSchemaArgs struct {
