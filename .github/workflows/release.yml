@@ -96,6 +96,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = "universal-db-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.zip"
           if (Test-Path $out) { Remove-Item $out -Force }
+          # GitHub runners are UTC; Compress-Archive writes DOS timestamps from
+          # LastWriteTime as-is (no timezone field in zip). Set file times to the
+          # current Beijing (UTC+8) wall-clock value so unzipping shows UTC+8.
+          try {
+            $bj = [System.TimeZoneInfo]::FindSystemTimeZoneById("China Standard Time")
+            $nowBj = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $bj)
+          } catch {
+            $nowBj = [DateTime]::UtcNow.AddHours(8)
+          }
+          Get-ChildItem -Path dist -Recurse -Force | ForEach-Object { $_.LastWriteTime = $nowBj }
           Compress-Archive -Path "dist/bin", "dist/scripts" -DestinationPath $out
           Get-ChildItem $out | Select-Object Name, Length
 
