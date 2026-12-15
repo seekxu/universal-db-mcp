@@ -10,7 +10,9 @@ rem                named instance reads scripts\.env.<name> and uses universal-d
 rem                Each instance needs its own DB_HTTP_ADDR port in its .env file.
 rem   --foreground run in foreground (shows window and logs) instead of background.
 rem
-rem Config source order: scripts\.env[.<name>] -> scripts\.env.example -> system environment.
+rem Config source order:
+rem   - default instance (no name): scripts\.env -> scripts\.env.example -> system environment
+rem   - named instance: scripts\.env.<name> only (missing => error, no fallback)
 rem Extra flags (e.g. --addr 127.0.0.1:18766) are passed through to the binary unchanged.
 
 set "SCRIPT_DIR=%~dp0"
@@ -58,7 +60,8 @@ if defined INSTANCE (
 
 set "ENV_FILE="
 if exist "%ENV_CANDIDATE%" set "ENV_FILE=%ENV_CANDIDATE%"
-if not defined ENV_FILE if exist "%SCRIPT_DIR%.env.example" set "ENV_FILE=%SCRIPT_DIR%.env.example"
+rem Named instance must have its own .env.<name>; do NOT fall back to .env.example.
+if not defined ENV_FILE if not defined INSTANCE if exist "%SCRIPT_DIR%.env.example" set "ENV_FILE=%SCRIPT_DIR%.env.example"
 if not defined ENV_FILE (
     if defined INSTANCE (
         echo [ERROR] Config "%ENV_CANDIDATE%" not found. Copy ".env.example" to ".env.%INSTANCE%" and fill in DB params first.

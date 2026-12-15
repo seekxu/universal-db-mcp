@@ -4,7 +4,9 @@
 #   实例名：可选；默认实例读 scripts/.env，日志/pid 用默认名；
 #           命名实例读 scripts/.env.<name>，日志/pid 为 universal-db-mcp-<name>.log/.pid。
 #           每个实例需在各自 .env 里配置不同的 DB_HTTP_ADDR 端口。
-# 配置来源：优先 scripts/.env[.<name>]，其次 scripts/.env.example，最后系统环境变量。
+# 配置来源：
+#   - 默认实例（不指定名字）：优先 scripts/.env，其次 scripts/.env.example，最后系统环境变量；
+#   - 命名实例：只读 scripts/.env.<name>，不存在则报错（不回退到 .env.example）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,16 +44,18 @@ else
     LOG_FILE="$SCRIPT_DIR/universal-db-mcp.log"
 fi
 
-if [ -f "$ENV_CANDIDATE" ]; then
+if [ -n "$INSTANCE" ]; then
+    if [ ! -f "$ENV_CANDIDATE" ]; then
+        echo "[ERROR] 未找到 $ENV_CANDIDATE，请先复制 .env.example 为 .env.$INSTANCE 并填写数据库参数" >&2
+        exit 1
+    fi
+    ENV_FILE="$ENV_CANDIDATE"
+elif [ -f "$ENV_CANDIDATE" ]; then
     ENV_FILE="$ENV_CANDIDATE"
 elif [ -f "$SCRIPT_DIR/.env.example" ]; then
     ENV_FILE="$SCRIPT_DIR/.env.example"
 else
-    if [ -n "$INSTANCE" ]; then
-        echo "[ERROR] 未找到 $ENV_CANDIDATE，请先复制 .env.example 为 .env.$INSTANCE 并填写数据库参数" >&2
-    else
-        echo "[ERROR] 未找到 $SCRIPT_DIR/.env 或 .env.example，请先复制 .env.example 为 .env 并填写数据库参数" >&2
-    fi
+    echo "[ERROR] 未找到 $SCRIPT_DIR/.env 或 .env.example，请先复制 .env.example 为 .env 并填写数据库参数" >&2
     exit 1
 fi
 

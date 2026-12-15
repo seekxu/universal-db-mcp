@@ -217,7 +217,8 @@ bash start-http.sh work2      # 命名实例
 bash stop-http.sh work2       # 只停止 work2
 ```
 
-- 命名实例读取 `scripts/.env.<name>`（如 `.env.work2`），请从 `.env.example` 复制后修改其中 `DB_HTTP_ADDR` 为不同端口；
+- 命名实例只读取 `scripts/.env.<name>`（如 `.env.work2`），文件不存在时直接报错、**不会**回退到 `.env.example`；请从 `.env.example` 复制后修改其中 `DB_HTTP_ADDR` 为不同端口；
+- 默认实例（不指定名字）按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序查找配置；
 - 每个实例生成独立的 `universal-db-mcp-<name>.log` 与 `.pid`；不带实例名时仍使用默认文件名；
 - 同一端口不能重复监听，若两个实例共用同一端口，后启动的那个会在日志中报 port already in use。
 
