@@ -17,6 +17,12 @@ type Dialect interface {
 	PaginateSQL(sqlText string, limit, offset int) string
 	// NormalizeIdentifier 将标识符规范化为数据库通常的大小写形式（用于跨库安全校验）。
 	NormalizeIdentifier(name string) string
+	// DescribeTableSQL 返回查询表列信息的 SQL，结果统一列为：
+	// COLUMN_NAME, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT, COLUMN_KEY。
+	DescribeTableSQL(schema, table string) string
+	// PrimaryKeySQL 返回查询表主键列名的 SQL（结果列 COLUMN_NAME）；返回空字符串表示主键已包含在
+	// DescribeTableSQL 的 COLUMN_KEY 中（如 MySQL/SQLite）。
+	PrimaryKeySQL(schema, table string) string
 }
 
 // VersionAware 可选接口：方言的分页等语法随数据库版本变化时可实现。

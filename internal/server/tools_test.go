@@ -87,7 +87,7 @@ func TestToolRegistration(t *testing.T) {
 	want := map[string]bool{
 		"test_connection": true, "execute_sql": true, "execute_sql_file": true,
 		"get_sql_file_allowed_dirs": true,
-		"list_tables":               true, "count_tables": true, "get_current_schema": true,
+		"list_tables":               true, "describe_table": true, "count_tables": true, "get_current_schema": true,
 		"switch_schema": true,
 	}
 	for _, tool := range res.Tools {
@@ -99,8 +99,8 @@ func TestToolRegistration(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("missing tools: %v", want)
 	}
-	if len(res.Tools) != 8 {
-		t.Fatalf("expected 8 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 9 {
+		t.Fatalf("expected 9 tools, got %d", len(res.Tools))
 	}
 }
 
@@ -160,6 +160,20 @@ func TestSchemaAndSecurityTools(t *testing.T) {
 	out = callTool(t, srv, "list_tables", map[string]any{"schema": "OTHER"})
 	if out["status"] != "error" {
 		t.Fatalf("expected list_tables rejected: %v", out)
+	}
+
+	// describe_table 安全校验：空表名、非法字符、非白名单 Schema 都应拒绝，不触达数据库。
+	out = callTool(t, srv, "describe_table", map[string]any{"table": ""})
+	if out["status"] != "error" {
+		t.Fatalf("expected empty table rejected: %v", out)
+	}
+	out = callTool(t, srv, "describe_table", map[string]any{"table": "T; DROP TABLE T"})
+	if out["status"] != "error" {
+		t.Fatalf("expected invalid table name rejected: %v", out)
+	}
+	out = callTool(t, srv, "describe_table", map[string]any{"table": "T", "schema": "OTHER"})
+	if out["status"] != "error" {
+		t.Fatalf("expected describe_table schema rejected: %v", out)
 	}
 }
 

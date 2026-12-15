@@ -43,3 +43,13 @@ func (mysqlDialect) PaginateSQL(sqlText string, limit, offset int) string {
 }
 
 func (mysqlDialect) NormalizeIdentifier(name string) string { return strings.ToLower(name) }
+
+// DescribeTableSQL 从 information_schema.COLUMNS 查询列信息（含主键标记 COLUMN_KEY=PRI）。
+func (mysqlDialect) DescribeTableSQL(schema, table string) string {
+	return "SELECT COLUMN_NAME, COLUMN_TYPE AS DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT, " +
+		"COLUMN_COMMENT, COLUMN_KEY FROM information_schema.COLUMNS " +
+		"WHERE TABLE_SCHEMA = '" + quoteSQLString(schema) + "' AND TABLE_NAME = '" + quoteSQLString(table) + "' " +
+		"ORDER BY ORDINAL_POSITION"
+}
+
+func (mysqlDialect) PrimaryKeySQL(_, _ string) string { return "" }

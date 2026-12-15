@@ -110,3 +110,50 @@ func TestNormalizeAndDSN(t *testing.T) {
 		t.Fatal("expected unsupported db error")
 	}
 }
+
+// TestDescribeTableSQL 校验各方言的表结构查询包含预期的数据源与统一输出列。
+func TestDescribeTableSQL(t *testing.T) {
+	cases := []struct {
+		dbType   string
+		schema   string
+		table    string
+		wantDesc []string
+		wantPK   []string // nil 表示 PrimaryKeySQL 应为空
+	}{
+		{"sqlite", "main", "users", []string{"pragma_table_info('users')", "COLUMN_NAME", "IS_NULLABLE", "COLUMN_KEY"}, nil},
+		{"mysql", "demo", "users", []string{"information_schema.COLUMNS", "TABLE_SCHEMA = 'demo'", "TABLE_NAME = 'users'"}, nil},
+		{"postgres", "public", "users", []string{"information_schema.columns", "table_schema = 'public'", "table_name = 'users'"}, []string{"information_schema.table_constraints", "PRIMARY KEY", "table_name = 'users'"}},
+		{"dm", "APP", "USERS", []string{"USER_TAB_COLUMNS", "USER_COL_COMMENTS", "TABLE_NAME = 'USERS'"}, []string{"USER_CONSTRAINTS", "CONSTRAINT_TYPE = 'P'", "TABLE_NAME = 'USERS'"}},
+		{"oracle", "SCOTT", "EMP", []string{"USER_TAB_COLUMNS", "USER_COL_COMMENTS", "TABLE_NAME = 'EMP'"}, []string{"USER_CONSTRAINTS", "CONSTRAINT_TYPE = 'P'", "TABLE_NAME = 'EMP'"}},
+	}
+	for _, c := range cases {
+		d, err := Get(c.dbType)
+		if err != nil {
+			t.Fatalf("%s: %v", c.dbType, err)
+		}
+		desc := d.DescribeTableSQL(c.schema, c.table)
+		for _, w := range c.wantDesc {
+			if !strings.Contains(desc, w) {
+				t.Errorf("%s DescribeTableSQL missing %q:\n%s", c.dbType, w, desc)
+			}
+		}
+		pk := d.PrimaryKeySQL(c.schema, c.table)
+		if c.wantPK == nil {
+			if pk != "" {
+				t.Errorf("%s PrimaryKeySQL should be empty, got %q", c.dbType, pk)
+			}
+			continue
+		}
+		for _, w := range c.wantPK {
+			if !strings.Contains(pk, w) {
+				t.Errorf("%s PrimaryKeySQL missing %q:\n%s", c.dbType, w, pk)
+			}
+		}
+	}
+
+	// 表名中的单引号需被转义，避免注入。
+	d, _ := Get("mysql")
+	if sql := d.DescribeTableSQL("s", "x' OR '1'='1"); !strings.Contains(sql, "x'' OR ''1''=''1") {
+		t.Fatalf("expected escaped table name: %s", sql)
+	}
+}

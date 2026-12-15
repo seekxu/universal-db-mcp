@@ -332,7 +332,7 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 ## 提供的工具
 
-服务器暴露以下 8 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
+服务器暴露以下 9 个 MCP 工具（`tools/list` 可查看）。所有工具都返回统一的 JSON 结构（同时作为 `TextContent` 的文本与结构化输出返回）：
 
 ```json
 {
@@ -408,6 +408,29 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 
 返回：`status`、`data`（表名数组）、`count`、`schema`。目标不在允许列表时返回安全性限制错误。
 
+### `describe_table`
+
+查询表结构：每列的名称、数据类型、是否可空、默认值、注释，以及主键列。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `table` | string | 是 | 表名，需与 `list_tables` 返回的名称一致（大小写按数据库实际存储） |
+| `schema` | string | 否 | 目标 Schema，不传则使用当前会话的 Schema（默认 `DB_SCHEMA`）；必须在允许范围内 |
+
+返回：
+
+- `schema`、`table`、`count`（列数）
+- `columns`：数组，每项 `{name, type, nullable, default?, comment?, primary_key?}`（`default`/`comment` 为空时省略，`primary_key` 仅在主键列出现且为 `true`）
+- `primary_keys`：主键列名数组
+
+说明与限制：
+
+- 各数据库的数据来源：达梦/Oracle 用 `USER_TAB_COLUMNS` + `USER_COL_COMMENTS` + `USER_CONSTRAINTS`/`USER_CONS_COLUMNS`；MySQL 用 `information_schema.COLUMNS`；PostgreSQL 用 `information_schema.columns` + `table_constraints`/`key_column_usage`；SQLite 用 `pragma_table_info`。
+- 表不存在或无权限访问时返回错误（带 `schema`、`table` 字段）；表名大小写需与 `list_tables` 返回一致（如达梦/Oracle 默认大写）。
+- 表名只允许字母、数字、`_`、`$`、`#` 及中日文字符，其他字符（如空格、引号、分号）会被拒绝，防止注入。
+- 注释在 MySQL 与达梦/Oracle 上可返回；SQLite 无列注释；PostgreSQL 当前返回空串。
+- 主键：MySQL 通过 `COLUMN_KEY='PRI'`、SQLite 通过 `pk` 列判断；达梦/Oracle/PostgreSQL 额外查询约束视图。
+
 ### `count_tables`
 
 统计指定 Schema 下的表数量。
@@ -467,7 +490,7 @@ internal/config/       环境变量与配置解析（.env 文件加载）
 internal/dialect/      数据库方言抽象与 dm/mysql/postgres/oracle/sqlite 实现
 internal/sqlguard/     SQL 词法分析、语句拆分、注释剥离与安全审计
 internal/store/        数据库连接池、会话级 Schema 状态、查询与批量执行
-internal/server/       8 个 MCP 工具的实现与注册
+internal/server/       9 个 MCP 工具的实现与注册
 internal/version/      版本号与服务名常量
 internal/daemon/       HTTP 后台运行（无窗口 / 脱离终端）与 pid 文件处理
 scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本与 .env.example

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seekxu/universal-db-mcp/internal/config"
@@ -197,5 +198,56 @@ func TestOracleVersionOverride(t *testing.T) {
 	s.probeOracleVersion(context.Background(), nil)
 	if got := va.ServerVersion(); got != 12 {
 		t.Fatalf("server version = %d, want 12", got)
+	}
+}
+
+// TestSQLiteDescribeTable 验证 sqlite 方言下 DescribeTable 返回列、可空、默认值与主键。
+func TestSQLiteDescribeTable(t *testing.T) {
+	cfg := &config.Config{DBType: "sqlite", Host: filepath.Join(t.TempDir(), "desc.db"), Schema: "main"}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	_, err = s.Exec(context.Background(), "main",
+		"CREATE TABLE USERS (ID INTEGER PRIMARY KEY, NAME TEXT NOT NULL, EMAIL TEXT DEFAULT 'x@y', AGE INTEGER)")
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	cols, err := s.DescribeTable(context.Background(), "main", "USERS")
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+	if len(cols) != 4 {
+		t.Fatalf("want 4 columns, got %d: %+v", len(cols), cols)
+	}
+	byName := map[string]ColumnInfo{}
+	for _, c := range cols {
+		byName[c.Name] = c
+	}
+	id, ok := byName["ID"]
+	if !ok || !id.PrimaryKey || !id.Nullable {
+		t.Errorf("ID column unexpected: %+v", id)
+	}
+	name := byName["NAME"]
+	if name.Nullable || name.Type != "TEXT" || name.PrimaryKey {
+		t.Errorf("NAME column unexpected: %+v", name)
+	}
+	email := byName["EMAIL"]
+	if email.Default == "" || !strings.Contains(email.Default, "x@y") {
+		t.Errorf("EMAIL default unexpected: %+v", email)
+	}
+	if _, ok := byName["AGE"]; !ok {
+		t.Errorf("AGE column missing")
+	}
+
+	// 不存在的表返回空切片（由调用方转成错误提示）。
+	cols, err = s.DescribeTable(context.Background(), "main", "NO_SUCH_TABLE")
+	if err != nil {
+		t.Fatalf("describe missing table: %v", err)
+	}
+	if len(cols) != 0 {
+		t.Fatalf("expected 0 columns for missing table, got %d", len(cols))
 	}
 }

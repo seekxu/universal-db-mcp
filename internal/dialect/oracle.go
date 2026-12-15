@@ -81,3 +81,20 @@ func (d *oracleDialect) PaginateSQL(sqlText string, limit, offset int) string {
 }
 
 func (*oracleDialect) NormalizeIdentifier(name string) string { return strings.ToUpper(name) }
+
+// DescribeTableSQL 查询 Oracle 当前用户下表/视图的列信息。
+func (*oracleDialect) DescribeTableSQL(_, table string) string {
+	return "SELECT c.COLUMN_NAME, c.DATA_TYPE, " +
+		"CASE WHEN c.NULLABLE = 'Y' THEN 'YES' ELSE 'NO' END AS IS_NULLABLE, " +
+		"c.DATA_DEFAULT AS COLUMN_DEFAULT, NVL(cc.COMMENTS, '') AS COLUMN_COMMENT, '' AS COLUMN_KEY " +
+		"FROM USER_TAB_COLUMNS c LEFT JOIN USER_COL_COMMENTS cc " +
+		"ON cc.TABLE_NAME = c.TABLE_NAME AND cc.COLUMN_NAME = c.COLUMN_NAME " +
+		"WHERE c.TABLE_NAME = '" + quoteSQLString(table) + "' ORDER BY c.COLUMN_ID"
+}
+
+// PrimaryKeySQL 查询 Oracle 当前用户下指定表的主键列。
+func (*oracleDialect) PrimaryKeySQL(_, table string) string {
+	return "SELECT ucc.COLUMN_NAME FROM USER_CONSTRAINTS uc JOIN USER_CONS_COLUMNS ucc " +
+		"ON uc.CONSTRAINT_NAME = ucc.CONSTRAINT_NAME AND uc.TABLE_NAME = ucc.TABLE_NAME AND uc.OWNER = ucc.OWNER " +
+		"WHERE uc.CONSTRAINT_TYPE = 'P' AND uc.TABLE_NAME = '" + quoteSQLString(table) + "'"
+}

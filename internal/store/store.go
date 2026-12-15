@@ -397,6 +397,73 @@ func (s *Store) ListTables(ctx context.Context, schema string) ([]string, error)
 	return tables, nil
 }
 
+// ColumnInfo 描述表的一列。
+type ColumnInfo struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	Nullable   bool   `json:"nullable"`
+	Default    string `json:"default,omitempty"`
+	Comment    string `json:"comment,omitempty"`
+	PrimaryKey bool   `json:"primary_key,omitempty"`
+}
+
+// DescribeTable 返回指定表的列信息（列名、类型、是否可空、默认值、注释、主键）。
+// 表不存在（或没有权限）时返回空切片且无错误，由调用方决定如何提示。
+func (s *Store) DescribeTable(ctx context.Context, schema, table string) ([]ColumnInfo, error) {
+	rows, _, err := s.QueryLimit(ctx, schema, s.dialect.DescribeTableSQL(schema, table), 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return []ColumnInfo{}, nil
+	}
+
+	pkSet := map[string]bool{}
+	if pkSQL := s.dialect.PrimaryKeySQL(schema, table); pkSQL != "" {
+		pkRows, _, pkErr := s.QueryLimit(ctx, schema, pkSQL, 0)
+		if pkErr == nil {
+			for _, r := range pkRows {
+				if name := rowString(r, "COLUMN_NAME"); name != "" {
+					pkSet[strings.ToUpper(name)] = true
+				}
+			}
+		}
+	}
+
+	cols := make([]ColumnInfo, 0, len(rows))
+	for _, r := range rows {
+		name := rowString(r, "COLUMN_NAME")
+		if name == "" {
+			continue
+		}
+		nullable := false
+		switch strings.ToUpper(rowString(r, "IS_NULLABLE")) {
+		case "YES", "Y", "TRUE", "1":
+			nullable = true
+		}
+		pk := strings.EqualFold(rowString(r, "COLUMN_KEY"), "PRI") || pkSet[strings.ToUpper(name)]
+		cols = append(cols, ColumnInfo{
+			Name:       name,
+			Type:       rowString(r, "DATA_TYPE"),
+			Nullable:   nullable,
+			Default:    rowString(r, "COLUMN_DEFAULT"),
+			Comment:    rowString(r, "COLUMN_COMMENT"),
+			PrimaryKey: pk,
+		})
+	}
+	return cols, nil
+}
+
+// rowString 大小写不敏感地读取行中指定列，非字符串值转为字符串；nil 返回空串。
+func rowString(row Row, col string) string {
+	for k, v := range row {
+		if strings.EqualFold(k, col) && v != nil {
+			return fmt.Sprint(v)
+		}
+	}
+	return ""
+}
+
 // CountTables 统计指定 Schema/Database 下的表数量。
 func (s *Store) CountTables(ctx context.Context, schema string) (int64, error) {
 	row, err := s.QueryOne(ctx, schema, s.dialect.CountTablesSQL(schema))

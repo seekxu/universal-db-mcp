@@ -26,3 +26,15 @@ func (sqliteDialect) PaginateSQL(sqlText string, limit, offset int) string {
 }
 
 func (sqliteDialect) NormalizeIdentifier(name string) string { return strings.ToLower(name) }
+
+// DescribeTableSQL 使用 SQLite 的表值函数 pragma_table_info 获取列信息，并归一化列名与取值。
+func (sqliteDialect) DescribeTableSQL(_, table string) string {
+	t := quoteSQLString(table)
+	return "SELECT name AS COLUMN_NAME, type AS DATA_TYPE, " +
+		"CASE WHEN \"notnull\" = 0 THEN 'YES' ELSE 'NO' END AS IS_NULLABLE, " +
+		"dflt_value AS COLUMN_DEFAULT, '' AS COLUMN_COMMENT, " +
+		"CASE WHEN pk > 0 THEN 'PRI' ELSE '' END AS COLUMN_KEY " +
+		"FROM pragma_table_info('" + t + "') ORDER BY cid"
+}
+
+func (sqliteDialect) PrimaryKeySQL(_, _ string) string { return "" }

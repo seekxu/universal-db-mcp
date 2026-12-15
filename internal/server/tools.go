@@ -21,7 +21,7 @@ import (
 // maxSQLFileSize 是 execute_sql_file 允许读取的 SQL 文件大小上限（50MB）。
 const maxSQLFileSize = 50 << 20
 
-// Server 封装 8 个 MCP 工具的实现。
+// Server 封装 9 个 MCP 工具的实现。
 type Server struct {
 	cfg   *config.Config
 	store *store.Store
@@ -64,6 +64,7 @@ func (s *Server) CreateMCPServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "execute_sql_file", Description: "读取并执行 SQL 文件，用于处理超长 SQL。文件路径必须位于 DB_SQL_FILE_ALLOWED_DIRS 白名单目录内。文件中的 SQL 注释会在校验和执行前剥离，字符串字面量内的内容不受影响。limit/offset 分页规则同 execute_sql：若文件中 SELECT 语句已使用 ROWNUM 分页，请不要再传 limit/offset，否则会被拦截报错。"}, s.executeSQLFile)
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_sql_file_allowed_dirs", Description: "获取 execute_sql_file 允许读取的 SQL 文件目录。"}, s.getAllowedDirs)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_tables", Description: "查询指定SCHEMA下的所有表，不指定则查询默认SCHEMA"}, s.listTables)
+	mcp.AddTool(srv, &mcp.Tool{Name: "describe_table", Description: "查询表结构：每列的名称、数据类型、是否可空、默认值、注释以及主键列。表名需与 list_tables 返回的名称一致；指定 schema 时必须位于允许的 SCHEMA 列表内。"}, s.describeTable)
 	mcp.AddTool(srv, &mcp.Tool{Name: "count_tables", Description: "统计指定SCHEMA下的表数量，不指定则统计默认SCHEMA"}, s.countTables)
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_current_schema", Description: "获取当前配置的数据库 Schema/Database 及允许列表（达梦为 Schema，MySQL 为 Database，PostgreSQL 为 Schema，Oracle 为 Schema，SQLite 为 main）"}, s.getCurrentSchema)
 	mcp.AddTool(srv, &mcp.Tool{Name: "switch_schema", Description: "切换当前操作的SCHEMA（仅在配置了DB_ALLOWED_SCHEMAS时可用）"}, s.switchSchema)
@@ -436,6 +437,72 @@ func (s *Server) listTables(ctx context.Context, req *mcp.CallToolRequest, args 
 		return toolResult(errResp(err.Error(), nil))
 	}
 	return toolResult(resp("success", map[string]any{"data": tables, "count": len(tables), "schema": target}))
+}
+
+type describeTableArgs struct {
+	Table  string `json:"table" jsonschema:"表名（需与 list_tables 返回的名称一致）"`
+	Schema string `json:"schema,omitempty" jsonschema:"目标 Schema（可选），不指定则使用当前 Schema"`
+}
+
+// validTableName 校验表名只包含常见标识符字符（字母/数字/下划线/$/#/中文字符），
+// 避免通过表名注入 SQL（表名会以字符串字面量拼入方言查询）。
+func validTableName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '_' || r == '$' || r == '#':
+		case r >= 0x4e00 && r <= 0x9fff:
+		case r >= 0x3400 && r <= 0x4dbf:
+		case r >= 0x3040 && r <= 0x30ff:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) describeTable(ctx context.Context, req *mcp.CallToolRequest, args describeTableArgs) (*mcp.CallToolResult, ToolOut, error) {
+	table := strings.TrimSpace(args.Table)
+	if table == "" {
+		return toolResult(errResp("table 参数不能为空", nil))
+	}
+	if !validTableName(table) {
+		return toolResult(errResp("安全性限制：表名包含非法字符: "+table, nil))
+	}
+	target := s.cfg.ResolveSchema(args.Schema)
+	if target == "" {
+		allowed := s.store.CurrentSchema(sessionID(req))
+		if len(s.cfg.AllowedSchemas) > 0 {
+			allowed = strings.Join(s.cfg.AllowedSchemas, ", ")
+		}
+		return toolResult(errResp("安全性限制：禁止查询非允许SCHEMA的数据。允许的SCHEMA: "+allowed, nil))
+	}
+	cols, err := s.store.DescribeTable(ctx, target, table)
+	if err != nil {
+		s.log.Error("查询表结构失败", "err", err)
+		return toolResult(errResp(err.Error(), nil))
+	}
+	if len(cols) == 0 {
+		return toolResult(errResp("未找到表 \""+table+"\" 的列信息（表不存在或无权限，或表名大小写与 list_tables 不一致）", map[string]any{
+			"schema": target, "table": table,
+		}))
+	}
+	primaryKeys := make([]string, 0, 2)
+	for _, c := range cols {
+		if c.PrimaryKey {
+			primaryKeys = append(primaryKeys, c.Name)
+		}
+	}
+	return toolResult(resp("success", map[string]any{
+		"schema":       target,
+		"table":        table,
+		"columns":      cols,
+		"count":        len(cols),
+		"primary_keys": primaryKeys,
+	}))
 }
 
 func (s *Server) countTables(ctx context.Context, req *mcp.CallToolRequest, args listTablesArgs) (*mcp.CallToolResult, ToolOut, error) {
