@@ -7,6 +7,28 @@ import (
 	"github.com/seekxu/universal-db-mcp/internal/config"
 )
 
+// TestDriverNamesMatchImportedDrivers 确保各方言返回的驱动名与 driver_import.go
+// 中实际导入并注册的 database/sql 驱动一致，避免 sql.Open 时出现
+// "sql: unknown driver" 的运行时错误。
+func TestDriverNamesMatchImportedDrivers(t *testing.T) {
+	cases := map[string]string{
+		"dm":       "dm",
+		"mysql":    "mysql",
+		"postgres": "postgres",
+		"oracle":   "oracle",
+		"sqlite":   "sqlite3",
+	}
+	for dbType, wantDriver := range cases {
+		d, err := Get(dbType)
+		if err != nil {
+			t.Fatalf("Get(%q) failed: %v", dbType, err)
+		}
+		if got := d.DriverName(); got != wantDriver {
+			t.Errorf("Get(%q).DriverName() = %q, want %q (must match the imported database/sql driver)", dbType, got, wantDriver)
+		}
+	}
+}
+
 func TestNormalizeAndDSN(t *testing.T) {
 	cfg := &config.Config{DBType: "dm", Host: "127.0.0.1", Port: 5236, User: "SYSDBA", Password: "p", Schema: "APP"}
 	d, err := Get("dm")

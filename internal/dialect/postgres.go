@@ -11,7 +11,7 @@ import (
 type postgresDialect struct{}
 
 func (postgresDialect) Name() string       { return "postgres" }
-func (postgresDialect) DriverName() string { return "pgx" }
+func (postgresDialect) DriverName() string { return "postgres" }
 
 func (postgresDialect) BuildDSN(cfg *config.Config, targetSchema string) string {
 	u := &url.URL{Scheme: "postgres", User: url.UserPassword(cfg.User, cfg.Password), Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Path: "/" + cfg.Schema}

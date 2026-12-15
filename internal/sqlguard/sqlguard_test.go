@@ -220,3 +220,75 @@ func TestHashComment(t *testing.T) {
 		t.Fatalf("unexpected reject for identifier with #: %s", err)
 	}
 }
+
+// TestSecurityBypassRegression 固化常见绕过手法的回归用例，防止后续改动破坏防护。
+//
+// 说明：execute_sql / execute_sql_file 的真实流程是"先 StripComments 再审计"。
+// StripComments 将注释替换为空格，因此 `UNI/**/ON` 会变成 `UNI ON`——这类拆分
+// 产生的是数据库端无法执行的语法错误 SQL，不会被真正执行，故审计放行不构成越权；
+// 但 `SELECT ... -- comment` 这类注释残余会被 ValidateSQLSecurity 当作注释 token 拒绝。
+// 本测试覆盖两类可执行风险：跨 Schema 访问与只读模式下的写操作绕过。
+func TestSecurityBypassRegression(t *testing.T) {
+	opts := Options{DefaultSchema: "APP", AllowedSchemas: []string{"APP", "BIZ"}}
+
+	// 跨 Schema / 注入类：必须被 ValidateSQLSecurity 拦截。
+	blocked := []struct {
+		name string
+		sql  string
+	}{
+		{"inline comment in keyword", "SEL/**/ECT * FROM T"},
+		{"nested block comment", "SELECT /* a /* b */ 1"},
+		{"dash comment without space", "SELECT 1--comment"},
+		{"cross schema mixed case", "sElEcT * FrOm OtHeR.T"},
+		{"cross schema double quoted", `SELECT * FROM "OTHER"."T"`},
+		{"cross schema backtick", "SELECT * FROM `OTHER`.`T`"},
+		{"cross schema across newlines", "SELECT *\nFROM\nOTHER.T"},
+	}
+	for _, tc := range blocked {
+		t.Run("blocked/"+tc.name, func(t *testing.T) {
+			if err := ValidateSQLSecurity(tc.sql, opts); err == "" {
+				t.Fatalf("expected ValidateSQLSecurity to reject %q", tc.sql)
+			}
+		})
+	}
+
+	// 只读绕过类：首词合法但体内夹带写操作，必须被 ReadOnlyError 拦截。
+	readOnlyBlocked := []struct {
+		name string
+		sql  string
+	}{
+		{"with delete", "WITH x AS (DELETE FROM T RETURNING *) SELECT * FROM x"},
+		{"with insert", "WITH x AS (INSERT INTO T VALUES (1) RETURNING *) SELECT * FROM x"},
+		{"into outfile", "SELECT * FROM T INTO OUTFILE '/tmp/x'"},
+		{"for update", "SELECT * FROM T FOR UPDATE"},
+		{"side effect sleep", "SELECT pg_sleep(10)"},
+	}
+	for _, tc := range readOnlyBlocked {
+		t.Run("readonly/"+tc.name, func(t *testing.T) {
+			if err := ReadOnlyError(tc.sql); err == "" {
+				t.Fatalf("expected ReadOnlyError to reject %q", tc.sql)
+			}
+		})
+	}
+
+	// 不应误报：注释中的写词被剥离、字符串字面量内的内容、合法分页/CTE。
+	allowed := []struct {
+		name string
+		sql  string
+	}{
+		{"comment with delete stripped", "SELECT 1 /* DELETE FROM T */"},
+		{"string literal with keywords", "SELECT 'DROP TABLE x; --' AS s FROM T"},
+		{"cte self reference", "WITH c AS (SELECT * FROM APP.T) SELECT c.ID FROM c"},
+	}
+	for _, tc := range allowed {
+		t.Run("allowed/"+tc.name, func(t *testing.T) {
+			stripped := StripComments(tc.sql)
+			if err := ValidateSQLSecurity(stripped, opts); err != "" {
+				t.Fatalf("unexpected ValidateSQLSecurity error for %q: %s", tc.sql, err)
+			}
+			if err := ReadOnlyError(stripped); err != "" {
+				t.Fatalf("unexpected ReadOnlyError for %q: %s", tc.sql, err)
+			}
+		})
+	}
+}

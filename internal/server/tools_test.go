@@ -285,3 +285,30 @@ func TestRownumWithPaginationRejected(t *testing.T) {
 }
 
 func containsStr(s, sub string) bool { return strings.Contains(s, sub) }
+
+// TestGuardOptsTargetSchema 验证显式指定目标 Schema 时审计上下文与执行上下文一致：
+// explainSQL 等工具传入的 target 会覆盖 guardOpts 的默认（会话）Schema。
+func TestGuardOptsTargetSchema(t *testing.T) {
+	srv := newTestServer(t)
+
+	// 未指定 target：使用当前会话（默认）Schema。
+	if got := srv.guardOpts(nil).DefaultSchema; got != "APP" {
+		t.Fatalf("guardOpts() default schema = %q, want APP", got)
+	}
+
+	// 指定 target：审计上下文切换到目标 Schema。
+	if got := srv.guardOpts(nil, "BIZ").DefaultSchema; got != "BIZ" {
+		t.Fatalf("guardOpts(BIZ) default schema = %q, want BIZ", got)
+	}
+
+	// AllowedSchemas 不受 target 影响，仍为完整白名单。
+	opts := srv.guardOpts(nil, "BIZ")
+	if len(opts.AllowedSchemas) != 2 || opts.AllowedSchemas[0] != "APP" || opts.AllowedSchemas[1] != "BIZ" {
+		t.Fatalf("guardOpts allowed schemas changed unexpectedly: %v", opts.AllowedSchemas)
+	}
+
+	// 空 target 视为未指定。
+	if got := srv.guardOpts(nil, "").DefaultSchema; got != "APP" {
+		t.Fatalf("guardOpts(\"\") default schema = %q, want APP", got)
+	}
+}

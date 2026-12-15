@@ -201,8 +201,12 @@ func runHTTP(cfg *config.Config, svc *server.Server, mcpServer *mcp.Server, addr
 		opts.SessionTimeout = time.Duration(cfg.SessionTimeout) * time.Minute
 	}
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, opts)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// 传入 ctx 启用后台定时清理：即使某会话空闲后不再有请求，其状态也会被定期回收。
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", httpserver.Auth(cfg.HTTPToken, httpserver.SessionTracker(time.Duration(cfg.SessionTimeout)*time.Minute, svc.ClearSession, handler)))
+	mux.Handle("/mcp", httpserver.Auth(cfg.HTTPToken, httpserver.SessionTracker(time.Duration(cfg.SessionTimeout)*time.Minute, svc.ClearSession, handler, ctx)))
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -211,8 +215,6 @@ func runHTTP(cfg *config.Config, svc *server.Server, mcpServer *mcp.Server, addr
 		IdleTimeout:       120 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()

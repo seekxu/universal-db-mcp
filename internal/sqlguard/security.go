@@ -497,15 +497,15 @@ func ddlDCLCheck(tokens []Token) string {
 	switch first {
 	case "CREATE":
 		if _, ok := allowedCreateTypes[second]; !ok {
-			return "安全性限制：禁止执行 CREATE " + second + " 操作，仅允许 CREATE TABLE / CREATE INDEX"
+			return "安全性限制：禁止执行 CREATE " + second + " 操作，仅允许 CREATE TABLE / INDEX / SEQUENCE / VIEW"
 		}
 	case "ALTER":
 		if _, ok := allowedAlterTypes[second]; !ok {
-			return "安全性限制：禁止执行 ALTER " + second + " 操作，仅允许 ALTER TABLE / ALTER INDEX"
+			return "安全性限制：禁止执行 ALTER " + second + " 操作，仅允许 ALTER TABLE / INDEX / SEQUENCE / VIEW"
 		}
 	case "DROP":
 		if _, ok := allowedDropTypes[second]; !ok {
-			return "安全性限制：禁止执行 DROP " + second + " 操作，仅允许 DROP TABLE / DROP INDEX"
+			return "安全性限制：禁止执行 DROP " + second + " 操作，仅允许 DROP TABLE / INDEX / SEQUENCE / VIEW"
 		}
 	}
 	return ""

@@ -109,9 +109,16 @@ func toolResult(m map[string]any) (*mcp.CallToolResult, ToolOut, error) {
 	}, ToolOut(m), nil
 }
 
-func (s *Server) guardOpts(req *mcp.CallToolRequest) sqlguard.Options {
+// guardOpts 构造 SQL 安全审计选项。默认使用当前会话 Schema；若传入 targetSchema，
+// 则以其作为审计的 DefaultSchema（用于 explainSQL 等显式指定了目标 Schema 的工具），
+// 保证审计上下文与实际执行上下文一致。
+func (s *Server) guardOpts(req *mcp.CallToolRequest, targetSchema ...string) sqlguard.Options {
+	defaultSchema := s.store.CurrentSchema(sessionID(req))
+	if len(targetSchema) > 0 && targetSchema[0] != "" {
+		defaultSchema = targetSchema[0]
+	}
 	return sqlguard.Options{
-		DefaultSchema:  s.store.CurrentSchema(sessionID(req)),
+		DefaultSchema:  defaultSchema,
 		AllowedSchemas: s.cfg.AllowedList(),
 	}
 }
@@ -462,7 +469,8 @@ func (s *Server) explainSQL(ctx context.Context, req *mcp.CallToolRequest, args 
 		return toolResult(errResp(serr, nil))
 	}
 	sqlText := sqlguard.StripComments(raw)
-	if err := sqlguard.ValidateSQLSecurity(sqlText, s.guardOpts(req)); err != "" {
+	// 审计使用与执行相同的目标 Schema，避免显式指定 schema 时审计上下文错位。
+	if err := sqlguard.ValidateSQLSecurity(sqlText, s.guardOpts(req, target)); err != "" {
 		s.log.Warn("EXPLAIN 安全拦截", "reason", err, "sql", truncate(raw, 200))
 		return toolResult(errResp(err, nil))
 	}
