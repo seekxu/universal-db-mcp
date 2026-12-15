@@ -6,6 +6,16 @@
 
 `bin/universal-db-mcp.exe` 为预编译的 Windows 二进制，可直接下载使用；其他平台可按下文“构建”自行编译。配置好数据库环境变量（或 `scripts/.env`）后，用 `scripts/` 下的启动脚本即可启动 stdio 或 HTTP 模式。
 
+> **使用脚本的前提**：脚本按相对目录结构查找二进制（`scripts/` 的上一级 `bin/` 目录下的 `universal-db-mcp.exe`）。如果要**使用提供的脚本**启动，需同时下载 `bin/universal-db-mcp.exe` 并保持目录结构：
+>
+> ```
+> <任意目录>/
+> ├── bin/universal-db-mcp.exe
+> └── scripts/（start-http/start-stdio/stop-http 脚本与 .env.example）
+> ```
+>
+> 如果只下载二进制、不保留该目录结构，脚本会找不到二进制；此时请跳过脚本，**直接使用二进制并自行通过环境变量或 `--env-file` 配置**运行（见下文“环境变量”“MCP 客户端配置”）。
+
 ## 构建
 
 ```bash
@@ -243,6 +253,8 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 - 停止后台服务：Windows 运行 `scripts/stop-http.bat`，Linux/macOS 运行 `scripts/stop-http.sh`（优先按 pid 文件精确结束，其次按命令行特征查找）。
 
 ## 启动脚本（scripts/）
+
+> **注意**：脚本通过相对路径定位二进制（`scripts/` 上一级的 `bin/universal-db-mcp.exe`），且默认读取 `scripts/` 同目录的 `.env`。使用脚本前请确认已下载二进制并保持 `bin/` 与 `scripts/` 的兄弟目录结构；若只拿到二进制文件，则无法使用脚本，请直接运行二进制并通过环境变量或 `--env-file` 配置。
 
 `scripts/` 目录提供各系统的启动脚本，数据库等参数统一写在 `scripts/.env`（首次使用复制 `.env.example` 为 `.env` 并修改）：
 
