@@ -250,17 +250,19 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 | --- | --- | --- |
 | `scripts/start-http.bat` | Windows | 后台（无窗口）启动 HTTP 模式，日志写 `scripts/universal-db-mcp.log`；加 `--foreground` 可前台运行 |
 | `scripts/stop-http.bat` | Windows | 停止 start-http.bat 启动的后台服务 |
-| `scripts/start-stdio.bat` | Windows | 启动 stdio 模式，MCP 客户端配置 `command` 可直接指向它 |
+| `scripts/start-stdio.bat` | Windows | 启动 stdio 模式，MCP 客户端配置 `command` 可直接指向它；支持 `[instance]` 指定配置 |
 | `scripts/start-http.sh` | Linux / macOS | 后台（脱离终端）启动 HTTP 模式，加 `--foreground` 可前台运行 |
 | `scripts/stop-http.sh` | Linux / macOS | 停止 start-http.sh 启动的后台服务 |
-| `scripts/start-stdio.sh` | Linux / macOS | 启动 stdio 模式 |
+| `scripts/start-stdio.sh` | Linux / macOS | 启动 stdio 模式；支持 `[instance]` 指定配置 |
 | `scripts/.env.example` | - | 配置模板，包含数据库连接、HTTP、只读、超时等参数及注释 |
 
 脚本按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序取配置，`DB_HTTP_ADDR` 未设置时默认 `127.0.0.1:18765`。
 
-### 多实例
+### 多实例 / 多配置环境
 
-脚本支持按实例名启动多个 HTTP 实例，每个实例用独立配置文件、日志和 pid 文件：
+HTTP 与 stdio 脚本都支持按实例名（配置名）选择不同的 `.env.<name>` 配置文件。
+
+**HTTP 模式**——命名实例用独立配置、日志和 pid 文件：
 
 ```bat
 scripts\start-http.bat            :: 默认实例，读 scripts\.env，日志/pid 为默认名
@@ -274,10 +276,41 @@ bash start-http.sh work2      # 命名实例
 bash stop-http.sh work2       # 只停止 work2
 ```
 
-- 命名实例只读取 `scripts/.env.<name>`（如 `.env.work2`），文件不存在时直接报错、**不会**回退到 `.env.example`；请从 `.env.example` 复制后修改其中 `DB_HTTP_ADDR` 为不同端口；
+**stdio 模式**——按实例名选用不同配置文件（stdio 模式无日志/pid 文件）：
+
+```bat
+rem MCP 客户端 command 指向脚本，args 里带实例名
+scripts\start-stdio.bat            :: 默认实例，读 scripts\.env（缺失时回退 .env.example）
+scripts\start-stdio.bat work2      :: 命名实例，读 scripts\.env.work2
+```
+
+```bash
+bash start-stdio.sh            # 默认实例
+bash start-stdio.sh work2      # 命名实例
+```
+
+MCP 客户端（stdio）中为不同环境各配一条即可，例如：
+
+```json
+{
+  "mcpServers": {
+    "dm_default": {
+      "command": "scripts\\start-stdio.bat"
+    },
+    "dm_work2": {
+      "command": "scripts\\start-stdio.bat",
+      "args": ["work2"]
+    }
+  }
+}
+```
+
+规则：
+
+- 命名实例只读取 `scripts/.env.<name>`（如 `.env.work2`），文件不存在时直接报错、**不会**回退到 `.env.example`；请从 `.env.example` 复制后按需修改；
 - 默认实例（不指定名字）按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序查找配置；
-- 每个实例生成独立的 `universal-db-mcp-<name>.log` 与 `.pid`；不带实例名时仍使用默认文件名；
-- 同一端口不能重复监听，若两个实例共用同一端口，后启动的那个会在日志中报 port already in use。
+- HTTP 每个实例生成独立的 `universal-db-mcp-<name>.log` 与 `.pid`；不带实例名时仍使用默认文件名；
+- HTTP 同一端口不能重复监听，若两个实例共用同一端口，后启动的那个会在日志中报 port already in use。
 
 安全约束：
 - 监听 `127.0.0.1` / `localhost` / `::1` 时可省略 `DB_HTTP_TOKEN`，此时仅本机可访问；
