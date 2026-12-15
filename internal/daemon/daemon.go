@@ -76,11 +76,12 @@ func Relaunch(args []string, opts Options) (int, error) {
 	return pid, nil
 }
 
-// stripBackgroundFlag 从参数列表中移除 --background / -background（及其 =true 形式）。
+// stripBackgroundFlag 从参数列表中移除 --background / -background / -b（及其 =true 形式）。
 func stripBackgroundFlag(args []string) []string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
-		if a == "--background" || a == "-background" || strings.HasPrefix(a, "--background=") || strings.HasPrefix(a, "-background=") {
+		if a == "--background" || a == "-background" || a == "-b" || a == "--b" ||
+			strings.HasPrefix(a, "--background=") || strings.HasPrefix(a, "-background=") || strings.HasPrefix(a, "-b=") {
 			continue
 		}
 		out = append(out, a)

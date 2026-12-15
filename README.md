@@ -56,11 +56,24 @@ GOOS=linux GOARCH=amd64 go build -o bin/universal-db-mcp ./cmd/universal-db-mcp
 | `DB_SESSION_TIMEOUT` | HTTP 空闲会话超时（分钟） | 否 | 30 |
 | `DB_MAX_OPEN_CONNS` | 每个 Schema 连接池的最大连接数 | 否 | 8 |
 
-也可以通过命令行参数覆盖传输设置：
+也可以通过命令行参数覆盖传输设置（长参数与短参数等价，`--help` / `-h` 查看完整用法）：
+
+| 长参数 | 短参数 | 说明 |
+| --- | --- | --- |
+| `--transport` | `-t` | 传输方式：`stdio` 或 `http`（默认读取 `DB_TRANSPORT`，否则 `stdio`） |
+| `--addr` | `-a` | HTTP 监听地址（默认读取 `DB_HTTP_ADDR`，否则 `127.0.0.1:18765`） |
+| `--env-file` | `-e` | 从 `.env` 文件加载环境变量（已存在的系统环境变量优先） |
+| `--background` | `-b` | 以无窗口后台方式运行（仅 HTTP 模式有效） |
+| `--log-file` | `-f` | 后台运行的日志文件路径 |
+| `--version` | `-v` | 显示版本号 |
+| `--help` | `-h` | 显示用法说明 |
 
 ```bash
 universal-db-mcp --transport http --addr 0.0.0.0:18765
+universal-db-mcp -t http -a 0.0.0.0:18765
 ```
+
+不带任何参数直接运行时会先打印用法说明，再提示缺失的数据库配置。
 
 ## MCP 客户端配置（stdio，推荐）
 
