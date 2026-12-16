@@ -312,3 +312,27 @@ func TestGuardOptsTargetSchema(t *testing.T) {
 		t.Fatalf("guardOpts(\"\") default schema = %q, want APP", got)
 	}
 }
+
+// TestShouldApplyDefaultPaging 覆盖默认分页决策：自带 ROWNUM 的 SQL 不能再套一层分页。
+func TestShouldApplyDefaultPaging(t *testing.T) {
+	limit := 5
+	cases := []struct {
+		name   string
+		sql    string
+		limit  *int
+		offset *int
+		want   bool
+	}{
+		{"plain select", "SELECT 1 FROM DUAL", nil, nil, true},
+		{"with cte", "WITH c AS (SELECT 1) SELECT * FROM c", nil, nil, true},
+		{"rownum predicate", "SELECT * FROM (SELECT 1 AS X FROM DUAL) WHERE ROWNUM <= 5", nil, nil, false},
+		{"rownum in subquery", "SELECT * FROM (SELECT ROWNUM RN FROM T)", nil, nil, false},
+		{"explicit limit", "SELECT 1 FROM DUAL", &limit, nil, false},
+		{"non-select", "UPDATE T SET A=1", nil, nil, false},
+	}
+	for _, c := range cases {
+		if got := shouldApplyDefaultPaging(c.sql, c.limit, c.offset); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -164,7 +164,7 @@ Oracle 示例：
 }
 ```
 
-> Oracle 说明：`DB_SCHEMA` 作为 service_name 拼接到 `oracle://user:pass@host:port/<service_name>`；若使用 SID 连接，设置 `DB_ORACLE_SID`（如 `ORCL`）并把 `DB_PORT` 设为监听端口。`DB_SCHEMA` 同时也是 `USER_TABLES` 查询的用户名/Schema。分页语法**按连接后探测到的数据库版本自动选择**：探测到 12c 及以上使用 `OFFSET ... ROWS FETCH NEXT ... ROWS ONLY`；探测到 11g 及以下（或版本尚未探测到）使用 `ROWNUM` 子查询（`SELECT * FROM (SELECT _t.*, ROWNUM RN FROM (<SQL>) _t WHERE ROWNUM <= offset+limit) WHERE RN > offset`），兼容性最好。自动探测依次尝试 `V$INSTANCE` 与 `PRODUCT_COMPONENT_VERSION`，失败不影响查询；若权限受限或需强制指定版本，可设置 `DB_ORACLE_VERSION`（如 `19`），此时跳过探测直接按该版本处理。
+> Oracle 说明：`DB_SCHEMA` 作为 service_name 拼接到 `oracle://user:pass@host:port/<service_name>`；若使用 SID 连接，设置 `DB_ORACLE_SID`（如 `ORCL`）并把 `DB_PORT` 设为监听端口。`DB_SCHEMA` 同时也是 `USER_TABLES` 查询的用户名/Schema。分页语法**按连接后探测到的数据库版本自动选择**：探测到 12c 及以上使用 `OFFSET ... ROWS FETCH NEXT ... ROWS ONLY`；探测到 11g 及以下（或版本尚未探测到）使用 `ROWNUM` 子查询（`SELECT * FROM (SELECT pg_t.*, ROWNUM RN FROM (<SQL>) pg_t WHERE ROWNUM <= offset+limit) WHERE RN > offset`），兼容性最好（内部别名用字母而非 `_t`，避免部分 Oracle 兼容实现对下划线开头别名报 ORA-00911）。自动探测依次尝试 `V$INSTANCE` 与 `PRODUCT_COMPONENT_VERSION`，失败不影响查询；若权限受限或需强制指定版本，可设置 `DB_ORACLE_VERSION`（如 `19`），此时跳过探测直接按该版本处理。
 
 ## HTTP 模式
 
@@ -372,7 +372,7 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 注意：
 
 - 执行前会先剥离 SQL 注释再校验，注释不会被误判为注入；
-- 语句为 SELECT 且自身已写 `ROWNUM` 时，再传 `limit`/`offset` 会被拦截报错（二者只能选一）；
+- 语句为 SELECT 且自身已写 `ROWNUM` 时，再传 `limit`/`offset` 会被拦截报错（二者只能选一）；未传 `limit`/`offset` 时工具会自动跳过默认行数上限，不再叠加分页；
 - 只读模式（`DB_READ_ONLY=true`）下只允许只读语句；
 - 查询结果超过 `DB_MAX_QUERY_ROWS` 会报错，需使用 `limit`/`offset` 分页或增加过滤条件。
 
@@ -476,7 +476,7 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 ### 分页与 ROWNUM 说明
 
 - `execute_sql` / `execute_sql_file` 的 `limit` / `offset` 会把原查询外层包一层当前方言的分页 SQL（达梦：`SELECT * FROM (<SQL>) LIMIT ? OFFSET ?`）；未传时 `execute_sql` 默认限制返回 `DB_MAX_QUERY_ROWS` 行。
-- 如果 SQL 自身已经用 `ROWNUM` 分页，请不要再传 `limit` / `offset`，两者同时出现会被拦截报错，避免两层分页叠加导致结果变少或不符合预期。
+- 如果 SQL 自身已经用 `ROWNUM` 分页，请不要再传 `limit` / `offset`，两者同时出现会被拦截报错；未传时工具不会再叠加默认分页上限，按 SQL 自身的 `ROWNUM` 语义执行，避免两层分页叠加导致结果变少或不符合预期。
 - 达梦中 `WHERE ROWNUM <= N AND ROWNUM > M` 永远返回空，分页建议写成 `SELECT * FROM (SELECT A.*, ROWNUM RN FROM (...) A WHERE ROWNUM <= N) WHERE RN > M`；`ROWNUM` 截断发生在 `ORDER BY` 之前，若需排序后取前 N 行应写成 `SELECT * FROM (SELECT ... ORDER BY ...) WHERE ROWNUM <= N`。
 
 ## 安全审计规则

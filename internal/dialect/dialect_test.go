@@ -121,7 +121,7 @@ func TestNormalizeAndDSN(t *testing.T) {
 		t.Fatalf("unexpected oracle 19c pagination: %s", got)
 	}
 	va.SetServerVersion(11)
-	if got := ora.PaginateSQL("SELECT 1 FROM DUAL", 2, 1); got != "SELECT * FROM (SELECT _t.*, ROWNUM AS RN FROM (SELECT 1 FROM DUAL) _t WHERE ROWNUM <= 3) WHERE RN > 1" {
+	if got := ora.PaginateSQL("SELECT 1 FROM DUAL", 2, 1); got != "SELECT * FROM (SELECT pg_t.*, ROWNUM AS RN FROM (SELECT 1 FROM DUAL) pg_t WHERE ROWNUM <= 3) WHERE RN > 1" {
 		t.Fatalf("unexpected oracle 11g pagination: %s", got)
 	}
 	if ora.NormalizeIdentifier("scott") != "SCOTT" {

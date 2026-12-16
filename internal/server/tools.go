@@ -170,6 +170,13 @@ func pagination(limit, offset *int) map[string]any {
 	return map[string]any{"limit": l, "offset": o}
 }
 
+// shouldApplyDefaultPaging 判断是否为 SELECT 套默认行数上限。
+// 条件：未显式传 limit/offset，且 SQL 自身未使用 ROWNUM。
+// SQL 自带 ROWNUM 时再包一层分页会导致达梦/Oracle 解析错误（如 ORA-00911）或语义冲突。
+func shouldApplyDefaultPaging(sqlText string, limit, offset *int) bool {
+	return sqlguard.IsSelectStatement(sqlText) && limit == nil && offset == nil && !sqlguard.HasRownum(sqlText)
+}
+
 func (s *Server) executeSQL(ctx context.Context, req *mcp.CallToolRequest, args executeSQLArgs) (*mcp.CallToolResult, ToolOut, error) {
 	schema := s.store.CurrentSchema(sessionID(req))
 	if schema == "" {
@@ -194,7 +201,8 @@ func (s *Server) executeSQL(ctx context.Context, req *mcp.CallToolRequest, args 
 	args.SQL = sqlText
 
 	// SQL 自身已用 ROWNUM 分页时，不允许再叠加工具层的 limit/offset，避免两层分页语义冲突。
-	if (args.Limit != nil || args.Offset != nil) && sqlguard.HasRownum(args.SQL) {
+	isSelectSQL := sqlguard.IsSelectStatement(args.SQL)
+	if (args.Limit != nil || args.Offset != nil) && isSelectSQL && sqlguard.HasRownum(args.SQL) {
 		return toolResult(errResp("SQL 已包含 ROWNUM 分页，不能再同时传 limit/offset，请二选一：去掉 SQL 中的 ROWNUM 分页，或不传 limit/offset", nil))
 	}
 
@@ -202,8 +210,9 @@ func (s *Server) executeSQL(ctx context.Context, req *mcp.CallToolRequest, args 
 	execSQL, isSelect := s.store.PlanStatement(args.SQL, fetch, limit, offset)
 	if execSQL != args.SQL {
 		s.log.Info("分页查询", "limit", derefInt(limit), "offset", derefInt(offset))
-	} else if isSelect && fetch && limit == nil && offset == nil {
+	} else if shouldApplyDefaultPaging(args.SQL, limit, offset) && fetch {
 		// 未显式分页时默认套用分页上限，避免整表结果一次性返回。
+		// SQL 自身已用 ROWNUM 时跳过：达梦/Oracle 再包一层分页会导致 ORA-00911 等解析错误或语义冲突。
 		def := s.cfg.MaxQueryRows
 		if def <= 0 {
 			def = 1000

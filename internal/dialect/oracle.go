@@ -77,7 +77,8 @@ func (d *oracleDialect) PaginateSQL(sqlText string, limit, offset int) string {
 	}
 	upper := offset + limit
 	// 外层先按 ROWNUM <= offset+limit 截断（别名 RN），再过滤 RN > offset。
-	return "SELECT * FROM (SELECT _t.*, ROWNUM AS RN FROM (" + sqlText + ") _t WHERE ROWNUM <= " + itoa(upper) + ") WHERE RN > " + itoa(offset)
+	// 内部别名用纯字母 pg_t：部分 Oracle 兼容实现不接受以下划线开头的别名（_t 会报 ORA-00911）。
+	return "SELECT * FROM (SELECT pg_t.*, ROWNUM AS RN FROM (" + sqlText + ") pg_t WHERE ROWNUM <= " + itoa(upper) + ") WHERE RN > " + itoa(offset)
 }
 
 func (*oracleDialect) NormalizeIdentifier(name string) string { return strings.ToUpper(name) }
