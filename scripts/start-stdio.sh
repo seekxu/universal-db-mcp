@@ -53,4 +53,4 @@ else
     exit 1
 fi
 
-exec "$EXE" --env-file "$ENV_FILE" "${EXTRA[@]}"
+exec "$EXE" --transport stdio --env-file "$ENV_FILE" "${EXTRA[@]}"

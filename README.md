@@ -58,7 +58,7 @@ GOOS=linux GOARCH=amd64 go build -o bin/universal-db-mcp ./cmd/universal-db-mcp
 | `DB_READ_ONLY` | 只读模式（true/false） | 否 | false |
 | `DB_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 | INFO |
 | `DB_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表；多个目录用系统路径分隔符分隔：Windows 用 `;`，Linux/macOS 用 `:`（Linux/macOS 上 `;` 也兼容） | 否 | 当前工作目录 |
-| `DB_TRANSPORT` | 传输方式：`stdio` 或 `http` | 否 | stdio |
+| `DB_TRANSPORT` | 传输方式：`stdio` 或 `http`；直接运行二进制并传 `--env-file` 时生效，`start-http`/`start-stdio` 脚本会以 `--transport` 覆盖此项 | 否 | stdio |
 | `DB_HTTP_ADDR` | HTTP 监听地址 | 否 | `127.0.0.1:18765` |
 | `DB_HTTP_TOKEN` | HTTP 模式 Bearer Token；监听非回环地址时必填 | 否 | 空（仅本机回环可无 token） |
 | `DB_MAX_QUERY_ROWS` | 单次查询返回的最大行数 | 否 | 1000 |
@@ -84,6 +84,16 @@ universal-db-mcp -t http -a 0.0.0.0:18765
 ```
 
 不带任何参数直接运行时会先打印用法说明，再提示缺失的数据库配置。
+
+### 配置来源与优先级
+
+传输相关设置的优先级为：**命令行参数（`--transport` / `--addr`）> 环境变量 / `.env`（`DB_TRANSPORT` / `DB_HTTP_ADDR`）> 默认值（`stdio` / `127.0.0.1:18765`）**。数据库连接等其他参数统一来自环境变量或 `.env`（`--env-file` 加载，已存在的系统环境变量优先）。
+
+因此有三种常见的运行方式：
+
+1. **直接用二进制 + 配置文件**：`universal-db-mcp --env-file scripts/.env`。`.env` 中写好 `DB_TRANSPORT=http`（以及 `DB_HTTP_ADDR`、`DB_HTTP_TOKEN` 等）即可按 HTTP 模式启动，无需再传 `--transport`；写 `DB_TRANSPORT=stdio` 或省略则按 stdio 运行。
+2. **直接用二进制 + 环境变量**：通过 `DB_*` 环境变量配置，必要时用 `--transport` / `--addr` 覆盖。
+3. **使用 `scripts/` 启动脚本**：`start-http` 显式传 `--transport http`，`start-stdio` 显式传 `--transport stdio`，因此模式由脚本名锁定、会覆盖 `.env` 中的 `DB_TRANSPORT`；脚本按实例名读取 `.env` 或 `.env.<实例名>`。
 
 ## MCP 客户端配置（stdio，推荐）
 
@@ -269,6 +279,8 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 | `scripts/.env.example` | - | 配置模板，包含数据库连接、HTTP、只读、超时等参数及注释 |
 
 脚本按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序取配置，`DB_HTTP_ADDR` 未设置时默认 `127.0.0.1:18765`。
+
+> **传输方式由脚本锁定**：`start-http` 脚本显式传 `--transport http`，`start-stdio` 脚本显式传 `--transport stdio`，二者都会覆盖 `.env` 中的 `DB_TRANSPORT`。因此即使在 `.env` 里写了 `DB_TRANSPORT=http`，运行 `start-stdio` 脚本仍会以 stdio 模式启动（反之亦然）。`DB_TRANSPORT` 仅在直接运行二进制并传 `--env-file`（未用脚本、未传 `--transport`）时生效。
 
 ### 多实例 / 多配置环境
 

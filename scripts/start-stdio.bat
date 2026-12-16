@@ -65,5 +65,5 @@ if not defined ENV_FILE (
     exit /b 1
 )
 
-"%EXE%" --env-file "%ENV_FILE%"%PAYLOAD%
+"%EXE%" --transport stdio --env-file "%ENV_FILE%"%PAYLOAD%
 exit /b %ERRORLEVEL%
