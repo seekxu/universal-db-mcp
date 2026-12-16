@@ -57,7 +57,7 @@ GOOS=linux GOARCH=amd64 go build -o bin/universal-db-mcp ./cmd/universal-db-mcp
 | `DB_ALLOWED_SCHEMAS` | 允许访问的 Schema/Database 列表（逗号分隔） | 否 | 仅 `DB_SCHEMA` |
 | `DB_READ_ONLY` | 只读模式（true/false） | 否 | false |
 | `DB_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 | INFO |
-| `DB_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表 | 否 | 当前工作目录 |
+| `DB_SQL_FILE_ALLOWED_DIRS` | `execute_sql_file` 允许读取 SQL 文件的目录列表；多个目录用系统路径分隔符分隔：Windows 用 `;`，Linux/macOS 用 `:`（Linux/macOS 上 `;` 也兼容） | 否 | 当前工作目录 |
 | `DB_TRANSPORT` | 传输方式：`stdio` 或 `http` | 否 | stdio |
 | `DB_HTTP_ADDR` | HTTP 监听地址 | 否 | `127.0.0.1:18765` |
 | `DB_HTTP_TOKEN` | HTTP 模式 Bearer Token；监听非回环地址时必填 | 否 | 空（仅本机回环可无 token） |
@@ -379,6 +379,8 @@ MCP 客户端（stdio）中为不同环境各配一条即可，例如：
 ### `execute_sql_file`
 
 读取并执行 `.sql` 文件（适合超长 SQL 或多语句脚本）。文件需位于 `DB_SQL_FILE_ALLOWED_DIRS` 白名单目录内、扩展名为 `.sql`，大小上限 50MB。
+
+白名单可配置多个目录，用系统路径分隔符分隔：Windows 用 `;`（如 `D:\sql;E:\scripts`），Linux/macOS 用 `:`（如 `/data/sql:/opt/sql`，Linux/macOS 上 `;` 也兼容）。每条路径会规范化为绝对路径。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
