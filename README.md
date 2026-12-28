@@ -13,7 +13,7 @@ We recommend downloading the archive for your platform (Windows / Linux / macOS)
 > ```
 > <any directory>/
 > ├── bin/universal-db-mcp.exe    (bin/universal-db-mcp on Linux/macOS)
-> └── scripts/ (start-http/start-stdio/stop-http scripts and .env.example)
+> └── scripts/ (start-http/start-stdio/stop-http, start-all/stop-all, add-env scripts and .env.example)
 > ```
 >
 > If you only have the binary without this directory layout, the scripts cannot find it; in that case skip the scripts, **run the binary directly and configure it via environment variables or `--env-file`** (see "Environment Variables" and "MCP Client Configuration" below). You can also point the scripts at an explicit binary path via the `UNIVERSAL_DB_MCP_BIN` environment variable.
@@ -274,9 +274,15 @@ The `scripts/` directory provides launch scripts for each OS. Database and other
 | --- | --- | --- |
 | `scripts/start-http.bat` | Windows | Start HTTP mode in the background (no window), logs to `scripts/universal-db-mcp.log`; add `--foreground` to run in the foreground |
 | `scripts/stop-http.bat` | Windows | Stop the background service started by start-http.bat |
+| `scripts/start-all.bat` | Windows | Start every environment in `scripts/` (`.env` and `.env.<name>`) |
+| `scripts/stop-all.bat` | Windows | Stop every background instance (scans `universal-db-mcp*.pid`) |
+| `scripts/add-env.bat` (+ `add-env.ps1`) | Windows | Create `scripts/.env.<name>` from the template; `-i` for interactive setup |
 | `scripts/start-stdio.bat` | Windows | Start stdio mode; MCP client `command` can point directly to it; supports `[instance]` to select a config |
 | `scripts/start-http.sh` | Linux / macOS | Start HTTP mode in the background (detached from terminal); add `--foreground` to run in the foreground |
 | `scripts/stop-http.sh` | Linux / macOS | Stop the background service started by start-http.sh |
+| `scripts/start-all.sh` | Linux / macOS | Start every environment in `scripts/` (`.env` and `.env.<name>`) |
+| `scripts/stop-all.sh` | Linux / macOS | Stop every background instance (scans `universal-db-mcp*.pid`) |
+| `scripts/add-env.sh` | Linux / macOS | Create `scripts/.env.<name>` from the template; `-i` for interactive setup |
 | `scripts/start-stdio.sh` | Linux / macOS | Start stdio mode; supports `[instance]` to select a config |
 | `scripts/.env.example` | - | Config template with database connection, HTTP, read-only, timeout parameters and comments |
 
@@ -287,6 +293,37 @@ The scripts look up configuration in the order `scripts/.env` → `scripts/.env.
 ### Multiple Instances / Multiple Configs
 
 Both HTTP and stdio scripts support selecting different `.env.<name>` config files by instance name (config name).
+
+#### Quick environment creation and batch start/stop
+
+Instead of manually copying `.env.example` and renaming it, use `add-env` to create a named config. It copies the template and **auto-assigns a free HTTP port** (scans existing `.env*` files and currently listening ports, starting from 18765).
+
+```bat
+scripts\add-env.bat work2          :: copy template -> scripts\.env.work2, DB_HTTP_ADDR auto-assigned
+scripts\add-env.bat work3 -i       :: interactive: prompts for DB_TYPE/DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_SCHEMA/DB_HTTP_ADDR/DB_HTTP_TOKEN/DB_READ_ONLY
+```
+
+```bash
+bash add-env.sh work2              # copy template -> scripts/.env.work2, DB_HTTP_ADDR auto-assigned
+bash add-env.sh work3 -i           # interactive setup (Enter accepts the default shown in brackets)
+```
+
+After creation, edit the database fields in `scripts/.env.<name>` (or use `-i` to fill them while creating), then use batch scripts to start/stop all environments at once:
+
+```bat
+scripts\start-all.bat              :: starts scripts\.env and every scripts\.env.<name> (excludes .env.example)
+scripts\stop-all.bat               :: stops all instances found via universal-db-mcp*.pid
+```
+
+```bash
+bash start-all.sh                  # starts scripts/.env and every scripts/.env.<name>
+bash stop-all.sh                   # stops all instances found via universal-db-mcp*.pid
+```
+
+Notes:
+- `add-env` refuses to overwrite an existing `.env.<name>`;
+- `start-all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
+- `stop-all` only stops instances started from this `scripts/` directory (via its pid files).
 
 **HTTP mode** — named instances get their own config, log and pid file:
 
@@ -524,7 +561,7 @@ internal/store/        connection pools, session-level schema state, query and b
 internal/server/       implementation and registration of the 9 MCP tools
 internal/version/      version and service name constants
 internal/daemon/       HTTP background running (no window / detached terminal) and pid file handling
-scripts/               launch scripts per OS (start-http/start-stdio .bat/.sh), stop scripts and .env.example
+scripts/               launch scripts per OS (start-http/start-stdio .bat/.sh), stop scripts, start-all/stop-all, add-env (multi-env helper) and .env.example
 bin/                   build output directory (not tracked; distributed via GitHub Releases or generated by local go build)
 ```
 
