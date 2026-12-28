@@ -13,7 +13,7 @@
 > ```
 > <任意目录>/
 > ├── bin/universal-db-mcp.exe    （Linux/macOS 为 bin/universal-db-mcp）
-> └── scripts/（start-http/start-stdio/stop-http 脚本与 .env.example）
+> └── scripts/（start-http/start-stdio/stop-http、start-all/stop-all、add-env 脚本与 .env.example）
 > ```
 >
 > 如果只拿到二进制、不保留该目录结构，脚本会找不到二进制；此时请跳过脚本，**直接使用二进制并自行通过环境变量或 `--env-file` 配置**运行（见下文“环境变量”“MCP 客户端配置”）。也可以用环境变量 `UNIVERSAL_DB_MCP_BIN` 显式指定二进制路径。
@@ -274,9 +274,15 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 | --- | --- | --- |
 | `scripts/start-http.bat` | Windows | 后台（无窗口）启动 HTTP 模式，日志写 `scripts/universal-db-mcp.log`；加 `--foreground` 可前台运行 |
 | `scripts/stop-http.bat` | Windows | 停止 start-http.bat 启动的后台服务 |
+| `scripts/start-all.bat` | Windows | 批量启动 `scripts/` 下所有环境（`.env` 与 `.env.<name>`） |
+| `scripts/stop-all.bat` | Windows | 批量停止所有后台实例（扫描 `universal-db-mcp*.pid`） |
+| `scripts/add-env.bat`（含 `add-env.ps1`） | Windows | 从模板创建 `scripts/.env.<name>`；`-i` 交互式设置 |
 | `scripts/start-stdio.bat` | Windows | 启动 stdio 模式，MCP 客户端配置 `command` 可直接指向它；支持 `[instance]` 指定配置 |
 | `scripts/start-http.sh` | Linux / macOS | 后台（脱离终端）启动 HTTP 模式，加 `--foreground` 可前台运行 |
 | `scripts/stop-http.sh` | Linux / macOS | 停止 start-http.sh 启动的后台服务 |
+| `scripts/start-all.sh` | Linux / macOS | 批量启动 `scripts/` 下所有环境（`.env` 与 `.env.<name>`） |
+| `scripts/stop-all.sh` | Linux / macOS | 批量停止所有后台实例（扫描 `universal-db-mcp*.pid`） |
+| `scripts/add-env.sh` | Linux / macOS | 从模板创建 `scripts/.env.<name>`；`-i` 交互式设置 |
 | `scripts/start-stdio.sh` | Linux / macOS | 启动 stdio 模式；支持 `[instance]` 指定配置 |
 | `scripts/.env.example` | - | 配置模板，包含数据库连接、HTTP、只读、超时等参数及注释 |
 
@@ -287,6 +293,37 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 ### 多实例 / 多配置环境
 
 HTTP 与 stdio 脚本都支持按实例名（配置名）选择不同的 `.env.<name>` 配置文件。
+
+#### 快速创建环境与批量启停
+
+无需手动复制 `.env.example` 再改名，可用 `add-env` 创建命名环境：默认复制模板并**自动分配空闲的 HTTP 端口**（会同时扫描已有 `.env*` 文件中的 `DB_HTTP_ADDR` 和系统当前监听的端口，从 18765 起找第一个空闲的）。
+
+```bat
+scripts\add-env.bat work2          :: 复制模板 -> scripts\.env.work2，DB_HTTP_ADDR 自动分配
+scripts\add-env.bat work3 -i       :: 交互式：逐项询问 DB_TYPE/DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_SCHEMA/DB_HTTP_ADDR/DB_HTTP_TOKEN/DB_READ_ONLY
+```
+
+```bash
+bash add-env.sh work2              # 复制模板 -> scripts/.env.work2，DB_HTTP_ADDR 自动分配
+bash add-env.sh work3 -i           # 交互式设置（直接回车使用方括号中的默认值）
+```
+
+创建后编辑 `scripts/.env.<name>` 的数据库参数（或在 `-i` 创建时直接填写），再用批量脚本一次启动/停止所有环境：
+
+```bat
+scripts\start-all.bat              :: 启动 scripts\.env 及所有 scripts\.env.<name>（排除 .env.example）
+scripts\stop-all.bat               :: 停止通过 universal-db-mcp*.pid 找到的所有实例
+```
+
+```bash
+bash start-all.sh                  # 启动 scripts/.env 及所有 scripts/.env.<name>
+bash stop-all.sh                   # 停止通过 universal-db-mcp*.pid 找到的所有实例
+```
+
+说明：
+- `add-env` 不会覆盖已存在的 `.env.<name>`；
+- `start-all` 按文件名对应的实例名逐个启动，某个失败不会中断其余，最后输出 `Started / Failed` 汇总；
+- `stop-all` 只停止本 `scripts/` 目录启动的实例（通过该目录的 pid 文件）。
 
 **HTTP 模式**——命名实例用独立配置、日志和 pid 文件：
 
@@ -524,7 +561,7 @@ internal/store/        数据库连接池、会话级 Schema 状态、查询与�
 internal/server/       9 个 MCP 工具的实现与注册
 internal/version/      版本号与服务名常量
 internal/daemon/       HTTP 后台运行（无窗口 / 脱离终端）与 pid 文件处理
-scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本与 .env.example
+scripts/               各系统启动脚本（start-http/start-stdio 的 .bat/.sh）、stop 脚本、start-all/stop-all、add-env（多环境助手）与 .env.example
 bin/                   构建产物目录（不入库；由 GitHub Releases 分发，或本地 go build 生成）
 ```
 
