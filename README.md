@@ -322,6 +322,7 @@ bash stop-all.sh                   # stops all instances found via universal-db-
 
 Notes:
 - `add-env` refuses to overwrite an existing `.env.<name>`;
+- `start-all` / `stop-all` apply to **HTTP mode only** (stdio has no port or long-running process — the MCP client launches it on demand — so it cannot be batch-started/stopped; for multiple stdio environments, configure one `command` entry per `<name>` in the MCP client);
 - `start-all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
 - `stop-all` only stops instances started from this `scripts/` directory (via its pid files).
 

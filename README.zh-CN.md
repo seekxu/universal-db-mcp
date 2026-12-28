@@ -322,6 +322,7 @@ bash stop-all.sh                   # 停止通过 universal-db-mcp*.pid 找到�
 
 说明：
 - `add-env` 不会覆盖已存在的 `.env.<name>`；
+- `start-all` / `stop-all` 仅适用于 **HTTP 模式**（stdio 模式无端口、无常驻进程，由 MCP 客户端按需拉起，无法批量启动/停止；stdio 的多环境请在 MCP 客户端中按 `<name>` 各配一条 `command`）；
 - `start-all` 按文件名对应的实例名逐个启动，某个失败不会中断其余，最后输出 `Started / Failed` 汇总；
 - `stop-all` 只停止本 `scripts/` 目录启动的实例（通过该目录的 pid 文件）。
 
