@@ -4,10 +4,10 @@
 # Usage: bash mcp.sh <command> [args]
 #
 # Commands:
-#   start [instance] [--foreground] [--all]   Start HTTP mode in background (default instance if omitted)
-#   stop  [instance] [--all]                  Stop background HTTP instance(s)
+#   start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
+#   stop  [instance] [-a|--all]                     Stop background HTTP instance(s)
 #   stdio [instance] [binary flags]           Start stdio mode (for MCP client "command")
-#   add   <instance> [-i]                     Create scripts/.env.<instance> from template
+#   add   <instance> [-i|--interactive]       Create scripts/.env.<instance> from template
 #
 # Run with no arguments (or -h/--help) to print this usage.
 set -euo pipefail
@@ -27,17 +27,17 @@ universal-db-mcp launcher
 Usage: bash mcp.sh <command> [args]
 
 Commands:
-  start [instance] [--foreground] [--all]   Start HTTP mode in background (default instance if omitted)
-  stop  [instance] [--all]                  Stop background HTTP instance(s)
+  start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
+  stop  [instance] [-a|--all]                     Stop background HTTP instance(s)
   stdio [instance] [binary flags]           Start stdio mode (for MCP client "command")
-  add   <instance> [-i]                     Create scripts/.env.<instance> from template
+  add   <instance> [-i|--interactive]       Create scripts/.env.<instance> from template
 
 Notes:
   - Config files live in scripts/: .env (default) and .env.<name> (named instance).
   - Named instance reads only .env.<name> and errors if missing; default falls back to .env.example.
   - Each HTTP instance needs its own DB_HTTP_ADDR port in its config.
-  - start --all starts .env and every .env.<name> (excluding .env.example); same for stop --all.
-  - add copies the template and auto-assigns a free HTTP port; -i prompts for all settings.
+  - start -a/--all starts .env and every .env.<name> (excluding .env.example); same for stop -a/--all.
+  - add copies the template and auto-assigns a free HTTP port; -i/--interactive prompts for all settings.
   - Extra flags (e.g. --addr 127.0.0.1:18766) are passed through to the binary.
 EOF
 }
@@ -152,8 +152,8 @@ cmd_start() {
     EXTRA=()
     while [ $# -gt 0 ]; do
         case "$1" in
-            --foreground) FOREGROUND=1 ;;
-            --all) all=1 ;;
+            -f|--foreground) FOREGROUND=1 ;;
+            -a|--all) all=1 ;;
             -*) EXTRA+=("$1") ;;
             *)
                 if [ -z "$inst" ]; then
@@ -198,7 +198,7 @@ cmd_stop() {
     local inst="" all=0
     while [ $# -gt 0 ]; do
         case "$1" in
-            --all) all=1 ;;
+            -a|--all) all=1 ;;
             -*) echo "[ERROR] 未知参数: $1" >&2; exit 1 ;;
             *)
                 if [ -z "$inst" ]; then
@@ -271,7 +271,7 @@ cmd_add() {
     local inst="" interactive=0
     while [ $# -gt 0 ]; do
         case "$1" in
-            -i) interactive=1 ;;
+            -i|--interactive) interactive=1 ;;
             -*) echo "[ERROR] 未知选项: $1" >&2; exit 1 ;;
             *)
                 if [ -n "$inst" ]; then
@@ -284,7 +284,7 @@ cmd_add() {
         shift
     done
     if [ -z "$inst" ]; then
-        echo "[ERROR] 缺少实例名。用法: bash mcp.sh add <instance> [-i]" >&2
+        echo "[ERROR] 缺少实例名。用法: bash mcp.sh add <instance> [-i|--interactive]" >&2
         exit 1
     fi
     local template="$SCRIPT_DIR/.env.example"

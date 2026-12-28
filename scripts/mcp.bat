@@ -5,10 +5,10 @@ rem
 rem Usage: mcp.bat <command> [args]
 rem
 rem Commands:
-rem   start [instance] [--foreground] [--all]   Start HTTP mode in background (default instance if omitted)
-rem   stop  [instance] [--all]                 Stop background HTTP instance(s)
+rem   start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
+rem   stop  [instance] [-a|--all]                       Stop background HTTP instance(s)
 rem   stdio [instance] [binary flags]          Start stdio mode (for MCP client "command")
-rem   add   <instance> [-i]                    Create scripts\.env.<instance> from template
+rem   add   <instance> [-i|--interactive]      Create scripts\.env.<instance> from template
 rem
 rem Run with no arguments (or -h/--help) to print this usage.
 
@@ -47,16 +47,16 @@ echo.
 echo Usage: mcp.bat ^<command^> [args]
 echo.
 echo Commands:
-echo   start [instance] [--foreground] [--all]   Start HTTP mode in background (default instance if omitted)
-echo   stop  [instance] [--all]                    Stop background HTTP instance^(s^)
+echo   start [instance] [-f^|--foreground] [-a^|--all]   Start HTTP mode in background (default instance if omitted)
+echo   stop  [instance] [-a^|--all]                     Stop background HTTP instance^(s^)
 echo   stdio [instance] [binary flags]             Start stdio mode ^(for MCP client "command"^)
-echo   add   ^<instance^> [-i]                      Create scripts\.env.^<instance^> from template
+echo   add   ^<instance^> [-i^|--interactive]        Create scripts\.env.^<instance^> from template
 echo.
 echo Notes:
 echo   - Config files live in scripts\: .env ^(default^) and .env.^<name^> ^(named instance^).
 echo   - Named instance reads only .env.^<name^> and errors if missing; default falls back to .env.example.
 echo   - Each HTTP instance needs its own DB_HTTP_ADDR port in its config.
-echo   - start --all starts .env and every .env.^<name^> ^(excluding .env.example^); same for stop --all.
+echo   - start -a/--all starts .env and every .env.^<name^> ^(excluding .env.example^); same for stop -a/--all.
 echo   - add copies the template and auto-assigns a free HTTP port; -i prompts for all settings.
 echo   - Extra flags ^(e.g. --addr 127.0.0.1:18766^) are passed through to the binary.
 exit /b 0
@@ -69,16 +69,20 @@ set "ALL="
 set "PAYLOAD="
 :start_parse
 if "%~1"=="" goto :start_parsed
-if /i "%~1"=="--foreground" (
-    if not defined FOREGROUND set "FOREGROUND=1"
-    shift
-    goto :start_parse
-)
-if /i "%~1"=="--all" (
-    set "ALL=1"
-    shift
-    goto :start_parse
-)
+if /i "%~1"=="--foreground" goto :start_set_fg
+if /i "%~1"=="-f" goto :start_set_fg
+if /i "%~1"=="--all" goto :start_set_all
+if /i "%~1"=="-a" goto :start_set_all
+goto :start_after_opts
+:start_set_fg
+if not defined FOREGROUND set "FOREGROUND=1"
+shift
+goto :start_parse
+:start_set_all
+set "ALL=1"
+shift
+goto :start_parse
+:start_after_opts
 echo %~1 | findstr /b /c:"-" >nul
 if errorlevel 1 (
     if not defined INSTANCE (
@@ -166,6 +170,11 @@ set "ALL="
 :stop_parse
 if "%~1"=="" goto :stop_parsed
 if /i "%~1"=="--all" (
+    set "ALL=1"
+    shift
+    goto :stop_parse
+)
+if /i "%~1"=="-a" (
     set "ALL=1"
     shift
     goto :stop_parse
@@ -296,14 +305,17 @@ set "ADD_INSTANCE="
 set "ADD_INTERACTIVE=0"
 :add_parse
 if "%~1"=="" goto :add_parsed
-if /i "%~1"=="-i" (
-    set "ADD_INTERACTIVE=1"
-    shift
-    goto :add_parse
-)
+if /i "%~1"=="-i" goto :add_set_i
+if /i "%~1"=="--interactive" goto :add_set_i
+goto :add_after_opts
+:add_set_i
+set "ADD_INTERACTIVE=1"
+shift
+goto :add_parse
+:add_after_opts
 if defined ADD_INSTANCE (
     echo [ERROR] Unexpected argument: %~1
-    echo Usage: mcp.bat add ^<instance^> [-i]
+    echo Usage: mcp.bat add ^<instance^> [-i^|--interactive]
     exit /b 1
 )
 set "ADD_INSTANCE=%~1"
@@ -313,7 +325,7 @@ goto :add_parse
 
 if not defined ADD_INSTANCE (
     echo [ERROR] Instance name is required.
-    echo Usage: mcp.bat add ^<instance^> [-i]
+    echo Usage: mcp.bat add ^<instance^> [-i^|--interactive]
     exit /b 1
 )
 

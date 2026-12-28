@@ -262,7 +262,7 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 
 - Windows uses `HideWindow` to hide the window, Linux/macOS uses `setsid` to detach from the terminal session; the parent process prints the startup result and returns immediately;
 - `--background` is valid only in HTTP mode (stdio mode needs stdin/stdout to communicate with the MCP client);
-- To stop the background service: run `scripts/mcp.bat stop` on Windows (`stop --all` stops everything) or `bash mcp.sh stop` on Linux/macOS (stops by the pid file first, then falls back to matching the command line).
+- To stop the background service: run `scripts/mcp.bat stop` on Windows (`stop -a/--all` stops everything) or `bash mcp.sh stop` on Linux/macOS (stops by the pid file first, then falls back to matching the command line).
 
 ## Launch Scripts (scripts/)
 
@@ -274,20 +274,20 @@ The `scripts/` directory provides a single unified entry point: `scripts/mcp.bat
 
 | Command | Description |
 | --- | --- |
-| `mcp.bat start [instance] [--foreground]` | Start HTTP mode; no instance = default (`scripts/.env`, falls back to `.env.example`); with instance = `scripts/.env.<name>`; runs in background (no window, log to `scripts/universal-db-mcp[-<name>].log`); `--foreground` runs in foreground |
-| `mcp.bat start --all [--foreground]` | Start `scripts/.env` and every `scripts/.env.<name>` (excludes `.env.example`) |
-| `mcp.bat stop [instance]` | Stop a background HTTP instance (default or named); `stop --all` stops every instance |
+| `mcp.bat start [instance] [-f\|--foreground]` | Start HTTP mode; no instance = default (`scripts/.env`, falls back to `.env.example`); with instance = `scripts/.env.<name>`; runs in background (no window, log to `scripts/universal-db-mcp[-<name>].log`); `-f`/`--foreground` runs in foreground |
+| `mcp.bat start -a\|--all [-f\|--foreground]` | Start `scripts/.env` and every `scripts/.env.<name>` (excludes `.env.example`) |
+| `mcp.bat stop [instance] [-a\|--all]` | Stop a background HTTP instance (default or named); `-a`/`--all` stops every instance |
 | `mcp.bat stdio [instance] [--flags]` | Start stdio mode (for MCP client `command`); `instance` is optional |
-| `mcp.bat add <instance> [-i]` | Create `scripts/.env.<instance>` from `.env.example`; `-i` for interactive setup; auto-assigns a free HTTP port |
+| `mcp.bat add <instance> [-i\|--interactive]` | Create `scripts/.env.<instance>` from `.env.example`; `-i`/`--interactive` for interactive setup; auto-assigns a free HTTP port |
 | `mcp.bat -h` / `--help` / no args | Print usage |
 
 ```bat
 scripts\mcp.bat                      :: no args: print usage
 scripts\mcp.bat start                :: default instance, start HTTP in background
 scripts\mcp.bat start work2          :: named instance (reads scripts\.env.work2)
-scripts\mcp.bat start --all          :: start every environment
+scripts\mcp.bat start -a             :: start every environment (-a = --all)
 scripts\mcp.bat stop work2           :: stop work2
-scripts\mcp.bat stop --all           :: stop every instance
+scripts\mcp.bat stop -a              :: stop every instance (-a = --all)
 scripts\mcp.bat stdio work2          :: stdio mode (for MCP clients)
 scripts\mcp.bat add work2            :: create scripts\.env.work2 (auto-assigned port)
 scripts\mcp.bat add work3 -i         :: interactive creation
@@ -297,9 +297,9 @@ scripts\mcp.bat add work3 -i         :: interactive creation
 bash mcp.sh                           # no args: print usage
 bash mcp.sh start                     # default instance, start HTTP in background
 bash mcp.sh start work2               # named instance (reads scripts/.env.work2)
-bash mcp.sh start --all               # start every environment
+bash mcp.sh start -a                  # start every environment (-a = --all)
 bash mcp.sh stop work2                # stop work2
-bash mcp.sh stop --all                # stop every instance
+bash mcp.sh stop -a                   # stop every instance (-a = --all)
 bash mcp.sh stdio work2               # stdio mode
 bash mcp.sh add work2                 # create scripts/.env.work2 (auto-assigned port)
 bash mcp.sh add work3 -i              # interactive creation
@@ -327,23 +327,23 @@ bash mcp.sh add work2              # copy template -> scripts/.env.work2, DB_HTT
 bash mcp.sh add work3 -i           # interactive setup (Enter accepts the default shown in brackets)
 ```
 
-After creation, edit the database fields in `scripts/.env.<name>` (or use `-i` to fill them while creating), then start/stop all environments at once with `start --all` / `stop --all`:
+After creation, edit the database fields in `scripts/.env.<name>` (or use `-i`/`--interactive` to fill them while creating), then start/stop all environments at once with `start -a/--all` / `stop -a/--all`:
 
 ```bat
-scripts\mcp.bat start --all        :: starts scripts\.env and every scripts\.env.<name> (excludes .env.example)
-scripts\mcp.bat stop --all         :: stops all instances found via universal-db-mcp*.pid
+scripts\mcp.bat start -a/--all     :: starts scripts\.env and every scripts\.env.<name> (excludes .env.example)
+scripts\mcp.bat stop -a/--all      :: stops all instances found via universal-db-mcp*.pid
 ```
 
 ```bash
-bash mcp.sh start --all            # starts scripts/.env and every scripts/.env.<name>
-bash mcp.sh stop --all             # stops all instances found via universal-db-mcp*.pid
+bash mcp.sh start -a/--all         # starts scripts/.env and every scripts/.env.<name>
+bash mcp.sh stop -a/--all          # stops all instances found via universal-db-mcp*.pid
 ```
 
 Notes:
 - `add` refuses to overwrite an existing `.env.<name>`;
-- `start --all` / `stop --all` apply to **HTTP mode only** (stdio has no port or long-running process — the MCP client launches it on demand — so it cannot be batch-started/stopped; for multiple stdio environments, configure one `command` entry per `<name>` in the MCP client);
-- `start --all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
-- `stop --all` only stops instances started from this `scripts/` directory (via its pid files).
+- `start -a/--all` / `stop -a/--all` apply to **HTTP mode only** (stdio has no port or long-running process — the MCP client launches it on demand — so it cannot be batch-started/stopped; for multiple stdio environments, configure one `command` entry per `<name>` in the MCP client);
+- `start -a/--all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
+- `stop -a/--all` only stops instances started from this `scripts/` directory (via its pid files).
 
 **HTTP mode** — named instances get their own config, log and pid file:
 

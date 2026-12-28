@@ -262,7 +262,7 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 
 - Windows 使用 `HideWindow` 隐藏窗口，Linux/macOS 使用 `setsid` 脱离终端会话，父进程输出启动结果后立即返回；
 - `--background` 仅对 HTTP 模式有效（stdio 模式需要 stdin/stdout 与 MCP 客户端通信）；
-- 停止后台服务：Windows 运行 `scripts/mcp.bat stop`（`stop --all` 停止全部），Linux/macOS 运行 `bash mcp.sh stop`（优先按 pid 文件精确结束，其次按命令行特征查找）。
+- 停止后台服务：Windows 运行 `scripts/mcp.bat stop`（`stop -a/--all` 停止全部），Linux/macOS 运行 `bash mcp.sh stop`（优先按 pid 文件精确结束，其次按命令行特征查找）。
 
 ## 启动脚本（scripts/）
 
@@ -274,20 +274,20 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 
 | 命令 | 说明 |
 | --- | --- |
-| `mcp.bat start [instance] [--foreground]` | 启动 HTTP 模式；不带 instance 用默认实例（`scripts/.env`，缺失时回退 `.env.example`）；带 instance 用 `scripts/.env.<name>`；后台运行（无窗口，日志写 `scripts/universal-db-mcp[-<name>].log`）；`--foreground` 前台运行 |
-| `mcp.bat start --all [--foreground]` | 批量启动 `scripts/.env` 与所有 `scripts/.env.<name>`（排除 `.env.example`） |
-| `mcp.bat stop [instance]` | 停止后台 HTTP 实例（默认实例或指定实例）；`stop --all` 停止所有实例 |
+| `mcp.bat start [instance] [-f\|--foreground]` | 启动 HTTP 模式；不带 instance 用默认实例（`scripts/.env`，缺失时回退 `.env.example`）；带 instance 用 `scripts/.env.<name>`；后台运行（无窗口，日志写 `scripts/universal-db-mcp[-<name>].log`）；`-f`/`--foreground` 前台运行 |
+| `mcp.bat start -a\|--all [-f\|--foreground]` | 批量启动 `scripts/.env` 与所有 `scripts/.env.<name>`（排除 `.env.example`） |
+| `mcp.bat stop [instance] [-a\|--all]` | 停止后台 HTTP 实例（默认实例或指定实例）；`-a`/`--all` 停止所有实例 |
 | `mcp.bat stdio [instance] [--flags]` | 启动 stdio 模式（供 MCP 客户端 `command` 使用）；`instance` 可选 |
-| `mcp.bat add <instance> [-i]` | 从 `.env.example` 创建 `scripts/.env.<instance>`；`-i` 交互式设置；自动分配空闲 HTTP 端口 |
+| `mcp.bat add <instance> [-i\|--interactive]` | 从 `.env.example` 创建 `scripts/.env.<instance>`；`-i`/`--interactive` 交互式设置；自动分配空闲 HTTP 端口 |
 | `mcp.bat -h` / `--help` / 无参数 | 打印用法说明 |
 
 ```bat
 scripts\mcp.bat                      :: 不带参数：打印用法说明
 scripts\mcp.bat start                :: 默认实例，后台启动 HTTP
 scripts\mcp.bat start work2          :: 命名实例（读 scripts\.env.work2）
-scripts\mcp.bat start --all          :: 启动全部环境
+scripts\mcp.bat start -a             :: 启动全部环境（-a = --all）
 scripts\mcp.bat stop work2           :: 停止 work2
-scripts\mcp.bat stop --all           :: 停止全部
+scripts\mcp.bat stop -a              :: 停止全部（-a = --all）
 scripts\mcp.bat stdio work2          :: stdio 模式（MCP 客户端用）
 scripts\mcp.bat add work2            :: 创建 scripts\.env.work2（自动分配端口）
 scripts\mcp.bat add work3 -i         :: 交互式创建
@@ -297,9 +297,9 @@ scripts\mcp.bat add work3 -i         :: 交互式创建
 bash mcp.sh                           # 不带参数：打印用法
 bash mcp.sh start                     # 默认实例，后台启动 HTTP
 bash mcp.sh start work2               # 命名实例（读 scripts/.env.work2）
-bash mcp.sh start --all               # 启动全部
+bash mcp.sh start -a                  # 启动全部（-a = --all）
 bash mcp.sh stop work2                # 停止 work2
-bash mcp.sh stop --all                # 停止全部
+bash mcp.sh stop -a                   # 停止全部（-a = --all）
 bash mcp.sh stdio work2               # stdio 模式
 bash mcp.sh add work2                 # 创建 scripts/.env.work2（自动分配端口）
 bash mcp.sh add work3 -i              # 交互式创建
@@ -327,23 +327,23 @@ bash mcp.sh add work2              # 复制模板 -> scripts/.env.work2，DB_HTT
 bash mcp.sh add work3 -i           # 交互式设置（直接回车使用方括号中的默认值）
 ```
 
-创建后编辑 `scripts/.env.<name>` 的数据库参数（或在 `-i` 创建时直接填写），再用 `start --all` / `stop --all` 一次启动/停止所有环境：
+创建后编辑 `scripts/.env.<name>` 的数据库参数（或在 `-i`/`--interactive` 创建时直接填写），再用 `start -a/--all` / `stop -a/--all` 一次启动/停止所有环境：
 
 ```bat
-scripts\mcp.bat start --all        :: 启动 scripts\.env 及所有 scripts\.env.<name>（排除 .env.example）
-scripts\mcp.bat stop --all         :: 停止通过 universal-db-mcp*.pid 找到的所有实例
+scripts\mcp.bat start -a/--all     :: 启动 scripts\.env 及所有 scripts\.env.<name>（排除 .env.example）
+scripts\mcp.bat stop -a/--all      :: 停止通过 universal-db-mcp*.pid 找到的所有实例
 ```
 
 ```bash
-bash mcp.sh start --all            # 启动 scripts/.env 及所有 scripts/.env.<name>
-bash mcp.sh stop --all             # 停止通过 universal-db-mcp*.pid 找到的所有实例
+bash mcp.sh start -a/--all         # 启动 scripts/.env 及所有 scripts/.env.<name>
+bash mcp.sh stop -a/--all          # 停止通过 universal-db-mcp*.pid 找到的所有实例
 ```
 
 说明：
 - `add` 不会覆盖已存在的 `.env.<name>`；
-- `start --all` / `stop --all` 仅适用于 **HTTP 模式**（stdio 模式无端口、无常驻进程，由 MCP 客户端按需拉起，无法批量启动/停止；stdio 的多环境请在 MCP 客户端中按 `<name>` 各配一条 `command`）；
-- `start --all` 按文件名对应的实例名逐个启动，某个失败不会中断其余，最后输出 `Started / Failed` 汇总；
-- `stop --all` 只停止本 `scripts/` 目录启动的实例（通过该目录的 pid 文件）。
+- `start -a/--all` / `stop -a/--all` 仅适用于 **HTTP 模式**（stdio 模式无端口、无常驻进程，由 MCP 客户端按需拉起，无法批量启动/停止；stdio 的多环境请在 MCP 客户端中按 `<name>` 各配一条 `command`）；
+- `start -a/--all` 按文件名对应的实例名逐个启动，某个失败不会中断其余，最后输出 `Started / Failed` 汇总；
+- `stop -a/--all` 只停止本 `scripts/` 目录启动的实例（通过该目录的 pid 文件）。
 
 **HTTP 模式**——命名实例用独立配置、日志和 pid 文件：
 
