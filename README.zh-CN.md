@@ -277,6 +277,7 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 | `mcp.bat start [instance] [-f\|--foreground]` | 启动 HTTP 模式；不带 instance 用默认实例（`scripts/.env`，缺失时回退 `.env.example`）；带 instance 用 `scripts/.env.<name>`；后台运行（无窗口，日志写 `scripts/universal-db-mcp[-<name>].log`）；`-f`/`--foreground` 前台运行 |
 | `mcp.bat start -a\|--all [-f\|--foreground]` | 批量启动 `scripts/.env` 与所有 `scripts/.env.<name>`（排除 `.env.example`） |
 | `mcp.bat stop [instance] [-a\|--all]` | 停止后台 HTTP 实例（默认实例或指定实例）；`-a`/`--all` 停止所有实例 |
+| `mcp.bat info [instance] [-a\|--all]` | 查看实例的数据库类型、监听地址与 MCP 客户端配置（stdio / HTTP 的 JSON 片段）；`-a`/`--all` 列出全部实例 |
 | `mcp.bat stdio [instance] [--flags]` | 启动 stdio 模式（供 MCP 客户端 `command` 使用）；`instance` 可选 |
 | `mcp.bat add <instance> [-i\|--interactive]` | 从 `.env.example` 创建 `scripts/.env.<instance>`；`-i`/`--interactive` 交互式设置；自动分配空闲 HTTP 端口 |
 | `mcp.bat -h` / `--help` / 无参数 | 打印用法说明 |
@@ -288,6 +289,9 @@ scripts\mcp.bat start work2          :: 命名实例（读 scripts\.env.work2）
 scripts\mcp.bat start -a             :: 启动全部环境（-a = --all）
 scripts\mcp.bat stop work2           :: 停止 work2
 scripts\mcp.bat stop -a              :: 停止全部（-a = --all）
+scripts\mcp.bat info                 :: 查看默认实例配置与 MCP 客户端配置
+scripts\mcp.bat info work2           :: 查看 work2 配置与 MCP 客户端配置
+scripts\mcp.bat info -a              :: 查看全部实例
 scripts\mcp.bat stdio work2          :: stdio 模式（MCP 客户端用）
 scripts\mcp.bat add work2            :: 创建 scripts\.env.work2（自动分配端口）
 scripts\mcp.bat add work3 -i         :: 交互式创建
@@ -300,6 +304,9 @@ bash mcp.sh start work2               # 命名实例（读 scripts/.env.work2）
 bash mcp.sh start -a                  # 启动全部（-a = --all）
 bash mcp.sh stop work2                # 停止 work2
 bash mcp.sh stop -a                   # 停止全部（-a = --all）
+bash mcp.sh info                      # 查看默认实例配置与 MCP 客户端配置
+bash mcp.sh info work2                # 查看 work2 配置与 MCP 客户端配置
+bash mcp.sh info -a                   # 查看全部实例
 bash mcp.sh stdio work2               # stdio 模式
 bash mcp.sh add work2                 # 创建 scripts/.env.work2（自动分配端口）
 bash mcp.sh add work3 -i              # 交互式创建
@@ -308,6 +315,41 @@ bash mcp.sh add work3 -i              # 交互式创建
 脚本按 `scripts/.env` → `scripts/.env.example` → 系统环境变量的顺序取配置，`DB_HTTP_ADDR` 未设置时默认 `127.0.0.1:18765`。
 
 > **传输方式由命令锁定**：`start` 子命令显式传 `--transport http`，`stdio` 子命令显式传 `--transport stdio`，二者都会覆盖 `.env` 中的 `DB_TRANSPORT`。因此即使在 `.env` 里写了 `DB_TRANSPORT=http`，运行 `mcp.bat stdio` 仍会以 stdio 模式启动（反之亦然）。`DB_TRANSPORT` 仅在直接运行二进制并传 `--env-file`（未用脚本、未传 `--transport`）时生效。
+
+### 查看实例配置（info）
+
+`info` 子命令直接读取配置，输出该实例的数据库类型、监听地址，以及可直接粘贴到 MCP 客户端的两段 JSON 配置（stdio 与 HTTP 各一）：
+
+```bat
+scripts\mcp.bat info              :: 默认实例
+scripts\mcp.bat info work2        :: 命名实例
+scripts\mcp.bat info -a           :: 全部实例（-a = --all）
+```
+
+输出示例（节选）：
+
+```text
+[INFO] Instance: work2
+[INFO] Config file: ...\scripts\.env.work2
+[INFO] DB_TYPE: postgres
+[INFO] DB_HOST: 192.168.1.10
+[INFO] DB_PORT: 5432
+[INFO] DB_SCHEMA: public
+[INFO] DB_READ_ONLY: true
+[INFO] HTTP_ADDR: 127.0.0.1:18766
+[INFO] HTTP_PATH: /mcp
+[INFO] DB_HTTP_TOKEN: set
+
+=== MCP client config: stdio ===
+{ "mcpServers": { "work2": { "command": "D:/path/to/universal-db-mcp/scripts/mcp.bat", "args": ["stdio", "work2"] } } }
+
+=== MCP client config: HTTP ===
+{ "mcpServers": { "work2_http": { "type": "http", "url": "http://127.0.0.1:18766/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+- `DB_HTTP_TOKEN` 未设置时只显示 `(not set)`，HTTP 配置中也不带 `headers`；已设置时 HTTP 配置里会带上 `Authorization: Bearer <token>`；
+- stdio 配置的 `command` 指向当前脚本（`mcp.bat` / `mcp.sh`），实例名通过 `args` 传入，不复制数据库账号密码（由脚本读取配置文件）；
+- 服务端监听地址改了（如 `DB_HTTP_ADDR=0.0.0.0:18765`），URL 中的主机名按实际可达地址替换即可，路径始终是 `/mcp`。
 
 ### 多实例 / 多配置环境
 

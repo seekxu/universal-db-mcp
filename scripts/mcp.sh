@@ -6,6 +6,7 @@
 # Commands:
 #   start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
 #   stop  [instance] [-a|--all]                     Stop background HTTP instance(s)
+#   info  [instance] [-a|--all]                     Show DB type, endpoint and MCP client config
 #   stdio [instance] [binary flags]           Start stdio mode (for MCP client "command")
 #   add   <instance> [-i|--interactive]       Create scripts/.env.<instance> from template
 #
@@ -29,6 +30,7 @@ Usage: bash mcp.sh <command> [args]
 Commands:
   start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
   stop  [instance] [-a|--all]                     Stop background HTTP instance(s)
+  info  [instance] [-a|--all]                     Show DB type, endpoint and MCP client config
   stdio [instance] [binary flags]           Start stdio mode (for MCP client "command")
   add   <instance> [-i|--interactive]       Create scripts/.env.<instance> from template
 
@@ -267,6 +269,150 @@ cmd_stdio() {
     exec "$EXE" --transport stdio --env-file "$env_file" "${EXTRA[@]}"
 }
 
+cmd_info() {
+    local inst="" all=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -a|--all) all=1 ;;
+            -*) echo "[ERROR] 未知选项: $1" >&2; exit 1 ;;
+            *)
+                if [ -n "$inst" ]; then
+                    echo "[ERROR] 多余参数: $1" >&2
+                    exit 1
+                fi
+                inst="$1"
+                ;;
+        esac
+        shift
+    done
+
+    if [ "$all" = "1" ]; then
+        local f base n
+        if [ -f "$SCRIPT_DIR/.env" ]; then
+            echo "==> 实例: default"
+            info_one ""
+            echo
+        fi
+        for f in "$SCRIPT_DIR"/.env.*; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            [ "$base" = ".env.example" ] && continue
+            n="${base#.env.}"
+            [ -z "$n" ] && continue
+            echo "==> 实例: $n"
+            info_one "$n"
+            echo
+        done
+        return 0
+    fi
+    info_one "$inst"
+}
+
+# info_one INSTANCE: print config summary and MCP client config snippets
+info_one() {
+    local inst="$1" env_file line
+    env_file="$(resolve_env_file "$inst")"
+
+    # Read the few keys needed (last value wins, quotes/CR stripped).
+    local db_type="" db_host="" db_port="" db_schema="" http_addr="" http_token="" read_only=""
+    local key val
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        [ "${line#*=}" = "$line" ] && continue
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        key="${key%"${key##*[![:space:]]}"}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        case "$val" in
+            \"*\") val="${val#\"}"; val="${val%\"}" ;;
+        esac
+        case "$key" in
+            DB_TYPE) db_type="$val" ;;
+            DB_HOST) db_host="$val" ;;
+            DB_PORT) db_port="$val" ;;
+            DB_SCHEMA) db_schema="$val" ;;
+            DB_HTTP_ADDR) http_addr="$val" ;;
+            DB_HTTP_TOKEN) http_token="$val" ;;
+            DB_READ_ONLY) read_only="$val" ;;
+            DB_PASSWORD) ;;
+        esac
+    done < "$env_file"
+
+    [ -z "$db_type" ] && db_type="dm"
+    case "$(printf '%s' "$db_type" | tr '[:upper:]' '[:lower:]')" in
+        dameng) db_type="dm" ;;
+        postgresql) db_type="postgres" ;;
+        ora|orcl) db_type="oracle" ;;
+        sqlite3) db_type="sqlite" ;;
+        *) db_type="$(printf '%s' "$db_type" | tr '[:upper:]' '[:lower:]')" ;;
+    esac
+    [ -z "$http_addr" ] && http_addr="127.0.0.1:18765"
+    [ -z "$read_only" ] && read_only="false"
+
+    local display="${inst:-default}"
+    local stdio_args='"stdio"'
+    [ -n "$inst" ] && stdio_args="\"stdio\", \"$inst\""
+    local root_esc
+    root_esc="$(printf '%s' "$ROOT_DIR" | sed 's/ /%20/g')"
+
+    echo "[INFO] Instance: $display"
+    echo "[INFO] Config file: $env_file"
+    echo "[INFO] DB_TYPE: $db_type"
+    echo "[INFO] DB_HOST: $db_host"
+    if [ "$db_type" = "sqlite" ]; then
+        echo "[INFO] DB_PORT: -"
+        echo "[INFO] DB_SCHEMA: -"
+    else
+        echo "[INFO] DB_PORT: $db_port"
+        echo "[INFO] DB_SCHEMA: $db_schema"
+    fi
+    echo "[INFO] DB_READ_ONLY: $read_only"
+    echo "[INFO] HTTP_ADDR: $http_addr"
+    echo "[INFO] HTTP_PATH: /mcp"
+    if [ -n "$http_token" ]; then
+        echo "[INFO] DB_HTTP_TOKEN: set"
+    else
+        echo "[INFO] DB_HTTP_TOKEN: (not set)"
+    fi
+
+    local tip_inst=""
+    [ -n "$inst" ] && tip_inst=" $inst"
+    cat <<EOF
+
+=== MCP client config: stdio ===
+{
+  "mcpServers": {
+    "$display": {
+      "command": "$root_esc/scripts/mcp.sh",
+      "args": [$stdio_args]
+    }
+  }
+}
+
+=== MCP client config: HTTP ===
+{
+  "mcpServers": {
+    "${display}_http": {
+      "type": "http",
+      "url": "http://$http_addr/mcp"
+EOF
+    if [ -n "$http_token" ]; then
+        echo "      ,\"headers\": { \"Authorization\": \"Bearer $http_token\" }"
+    fi
+    cat <<EOF
+    }
+  }
+}
+
+Tip: start HTTP first: bash mcp.sh start$tip_inst
+EOF
+}
+
 cmd_add() {
     local inst="" interactive=0
     while [ $# -gt 0 ]; do
@@ -404,6 +550,7 @@ case "$SUB_LC" in
         ;;
     start) cmd_start "$@" ;;
     stop) cmd_stop "$@" ;;
+    info) cmd_info "$@" ;;
     stdio) cmd_stdio "$@" ;;
     add) cmd_add "$@" ;;
     *)

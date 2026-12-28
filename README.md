@@ -277,6 +277,7 @@ The `scripts/` directory provides a single unified entry point: `scripts/mcp.bat
 | `mcp.bat start [instance] [-f\|--foreground]` | Start HTTP mode; no instance = default (`scripts/.env`, falls back to `.env.example`); with instance = `scripts/.env.<name>`; runs in background (no window, log to `scripts/universal-db-mcp[-<name>].log`); `-f`/`--foreground` runs in foreground |
 | `mcp.bat start -a\|--all [-f\|--foreground]` | Start `scripts/.env` and every `scripts/.env.<name>` (excludes `.env.example`) |
 | `mcp.bat stop [instance] [-a\|--all]` | Stop a background HTTP instance (default or named); `-a`/`--all` stops every instance |
+| `mcp.bat info [instance] [-a\|--all]` | Show the instance's DB type, endpoint and MCP client config (stdio / HTTP JSON snippets); `-a`/`--all` lists every instance |
 | `mcp.bat stdio [instance] [--flags]` | Start stdio mode (for MCP client `command`); `instance` is optional |
 | `mcp.bat add <instance> [-i\|--interactive]` | Create `scripts/.env.<instance>` from `.env.example`; `-i`/`--interactive` for interactive setup; auto-assigns a free HTTP port |
 | `mcp.bat -h` / `--help` / no args | Print usage |
@@ -288,6 +289,9 @@ scripts\mcp.bat start work2          :: named instance (reads scripts\.env.work2
 scripts\mcp.bat start -a             :: start every environment (-a = --all)
 scripts\mcp.bat stop work2           :: stop work2
 scripts\mcp.bat stop -a              :: stop every instance (-a = --all)
+scripts\mcp.bat info                 :: show default instance config + MCP client config
+scripts\mcp.bat info work2           :: show work2 config + MCP client config
+scripts\mcp.bat info -a              :: show every instance
 scripts\mcp.bat stdio work2          :: stdio mode (for MCP clients)
 scripts\mcp.bat add work2            :: create scripts\.env.work2 (auto-assigned port)
 scripts\mcp.bat add work3 -i         :: interactive creation
@@ -300,6 +304,9 @@ bash mcp.sh start work2               # named instance (reads scripts/.env.work2
 bash mcp.sh start -a                  # start every environment (-a = --all)
 bash mcp.sh stop work2                # stop work2
 bash mcp.sh stop -a                   # stop every instance (-a = --all)
+bash mcp.sh info                      # show default instance config + MCP client config
+bash mcp.sh info work2                # show work2 config + MCP client config
+bash mcp.sh info -a                   # show every instance
 bash mcp.sh stdio work2               # stdio mode
 bash mcp.sh add work2                 # create scripts/.env.work2 (auto-assigned port)
 bash mcp.sh add work3 -i              # interactive creation
@@ -308,6 +315,41 @@ bash mcp.sh add work3 -i              # interactive creation
 Configuration is looked up in the order `scripts/.env` -> `scripts/.env.example` -> system environment variables; `DB_HTTP_ADDR` defaults to `127.0.0.1:18765` when unset.
 
 > **Transport is locked by the command**: `start` passes `--transport http` explicitly and `stdio` passes `--transport stdio` explicitly, both overriding `DB_TRANSPORT` in `.env`. So even if `.env` says `DB_TRANSPORT=http`, running `mcp.bat stdio` still starts in stdio mode (and vice versa). `DB_TRANSPORT` only takes effect when running the binary directly with `--env-file` (without scripts and without `--transport`).
+
+### Inspect instance config (info)
+
+The `info` subcommand reads the config and prints the instance's DB type, endpoint and two ready-to-paste MCP client JSON snippets (stdio and HTTP):
+
+```bat
+scripts\mcp.bat info              :: default instance
+scripts\mcp.bat info work2        :: named instance
+scripts\mcp.bat info -a           :: every instance (-a = --all)
+```
+
+Sample output (excerpt):
+
+```text
+[INFO] Instance: work2
+[INFO] Config file: ...\scripts\.env.work2
+[INFO] DB_TYPE: postgres
+[INFO] DB_HOST: 192.168.1.10
+[INFO] DB_PORT: 5432
+[INFO] DB_SCHEMA: public
+[INFO] DB_READ_ONLY: true
+[INFO] HTTP_ADDR: 127.0.0.1:18766
+[INFO] HTTP_PATH: /mcp
+[INFO] DB_HTTP_TOKEN: set
+
+=== MCP client config: stdio ===
+{ "mcpServers": { "work2": { "command": "D:/path/to/universal-db-mcp/scripts/mcp.bat", "args": ["stdio", "work2"] } } }
+
+=== MCP client config: HTTP ===
+{ "mcpServers": { "work2_http": { "type": "http", "url": "http://127.0.0.1:18766/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+- When `DB_HTTP_TOKEN` is unset it shows `(not set)` and the HTTP config carries no `headers`; when set, the HTTP config includes `Authorization: Bearer <token>`;
+- The stdio config points `command` at the current script (`mcp.bat` / `mcp.sh`) and passes the instance name via `args`, so DB credentials are not duplicated (the script reads the config file);
+- If the listen address is changed (e.g. `DB_HTTP_ADDR=0.0.0.0:18765`), replace the host in the URL with a reachable one; the path is always `/mcp`.
 
 ### Multiple Instances / Multiple Configs
 

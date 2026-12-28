@@ -8,12 +8,15 @@ rem Commands:
 rem   start [instance] [-f|--foreground] [-a|--all]   Start HTTP mode in background (default instance if omitted)
 rem   stop  [instance] [-a|--all]                       Stop background HTTP instance(s)
 rem   stdio [instance] [binary flags]          Start stdio mode (for MCP client "command")
+rem   info  [instance] [-a|--all]               Show instance config and MCP client config (stdio/HTTP)
 rem   add   <instance> [-i|--interactive]      Create scripts\.env.<instance> from template
 rem
 rem Run with no arguments (or -h/--help) to print this usage.
 
 set "SCRIPT_DIR=%~dp0"
+rem ROOT_DIR = parent of scripts/ (normalized, no trailing "..")
 set "ROOT_DIR=%SCRIPT_DIR%.."
+for %%I in ("%ROOT_DIR%") do set "ROOT_DIR=%%~fI"
 set "EXE=%ROOT_DIR%\bin\universal-db-mcp.exe"
 if defined UNIVERSAL_DB_MCP_BIN set "EXE=%UNIVERSAL_DB_MCP_BIN%"
 
@@ -27,6 +30,7 @@ shift
 if /i "%SUB%"=="start" goto :cmd_start
 if /i "%SUB%"=="stop" goto :cmd_stop
 if /i "%SUB%"=="stdio" goto :cmd_stdio
+if /i "%SUB%"=="info" goto :cmd_info
 if /i "%SUB%"=="add" goto :cmd_add
 
 echo [ERROR] Unknown command: %SUB%
@@ -49,6 +53,7 @@ echo.
 echo Commands:
 echo   start [instance] [-f^|--foreground] [-a^|--all]   Start HTTP mode in background (default instance if omitted)
 echo   stop  [instance] [-a^|--all]                     Stop background HTTP instance^(s^)
+echo   info  [instance] [-a^|--all]                     Show DB type, endpoint and MCP client config
 echo   stdio [instance] [binary flags]             Start stdio mode ^(for MCP client "command"^)
 echo   add   ^<instance^> [-i^|--interactive]        Create scripts\.env.^<instance^> from template
 echo.
@@ -459,7 +464,212 @@ findstr /v /b /i /c:"!SK_KEY!=" "!SK_FILE!" > "!SK_TMP!"
 move /y "!SK_TMP!" "!SK_FILE!" >nul
 exit /b 0
 
+rem ---------------------------------------------------------------- info
+rem Show instance configuration (DB type, endpoint) and ready-to-use MCP client config snippets.
+:cmd_info
+set "INSTANCE="
+set "ALL="
+:info_parse
+if "%~1"=="" goto :info_parsed
+if /i "%~1"=="--all" (
+    set "ALL=1"
+    shift
+    goto :info_parse
+)
+if /i "%~1"=="-a" (
+    set "ALL=1"
+    shift
+    goto :info_parse
+)
+if not defined INSTANCE (
+    set "INSTANCE=%~1"
+    shift
+    goto :info_parse
+)
+echo [ERROR] Unexpected argument: %~1 1>&2
+exit /b 1
+:info_parsed
+
+if defined ALL goto :info_all
+call :info_one "!INSTANCE!"
+exit /b !ERRORLEVEL!
+
+:info_all
+set "INFO_COUNT=0"
+if exist "%SCRIPT_DIR%.env" (
+    echo ==^> Instance: default
+    call :info_one ""
+    set /a INFO_COUNT+=1
+    echo.
+)
+for %%F in ("%SCRIPT_DIR%.env.*") do (
+    if exist "%%~F" (
+        set "BASE=%%~nxF"
+        if not "!BASE!"==".env.example" if not "!BASE!"==".env" (
+            set "INST=!BASE:.env.=!"
+            echo ==^> Instance: !INST!
+            call :info_one "!INST!"
+            set /a INFO_COUNT+=1
+            echo.
+        )
+    )
+)
+if "!INFO_COUNT!"=="0" (
+    echo [INFO] No config files found ^(.env / .env.^<name^>^).
+    exit /b 0
+)
+exit /b 0
+
+rem :info_one INST   Print config + MCP client snippets for one instance (INST empty = default instance)
+:info_one
+set "INST=%~1"
+call :resolve_env_file "%~1"
+if not defined ENV_FILE exit /b 1
+
+set "I_DB_TYPE="
+set "I_DB_HOST="
+set "I_DB_PORT="
+set "I_DB_SCHEMA="
+set "I_DB_SQLITE="
+set "I_HTTP_ADDR="
+set "I_HTTP_TOKEN="
+set "I_READ_ONLY="
+call :info_read_env "!ENV_FILE!"
+if not defined I_DB_TYPE set "I_DB_TYPE=dm"
+if not defined I_DB_PORT set "I_DB_PORT="
+if not defined I_DB_SCHEMA set "I_DB_SCHEMA="
+call :info_normalize_type "!I_DB_TYPE!"
+set "I_DB_TYPE_LC=!I_NORM!"
+if "!I_DB_TYPE_LC!"=="sqlite" set "I_DB_SQLITE=1"
+if not defined I_HTTP_ADDR set "I_HTTP_ADDR=127.0.0.1:18765"
+if not defined I_READ_ONLY set "I_READ_ONLY=false"
+set "I_ROOT=%ROOT_DIR:\=/%"
+set "I_ROOT=!I_ROOT: =%%20!"
+set "I_STDIO_ARGS_EXTRA="
+if defined INST set "I_STDIO_ARGS_EXTRA=, "!INST!""
+
+set "I_DISP_INST=!INST!"
+if not defined I_DISP_INST set "I_DISP_INST=default"
+echo [INFO] Instance: !I_DISP_INST!
+echo [INFO] Config file: !ENV_FILE!
+echo [INFO] DB_TYPE: !I_DB_TYPE_LC!
+echo [INFO] DB_HOST: !I_DB_HOST!
+if defined I_DB_SQLITE goto :info_sqlite_fields
+echo [INFO] DB_PORT: !I_DB_PORT!
+echo [INFO] DB_SCHEMA: !I_DB_SCHEMA!
+goto :info_fields_tail
+:info_sqlite_fields
+echo [INFO] DB_PORT: -
+echo [INFO] DB_SCHEMA: -
+:info_fields_tail
+echo [INFO] DB_READ_ONLY: !I_READ_ONLY!
+echo [INFO] HTTP_ADDR: !I_HTTP_ADDR!
+echo [INFO] HTTP_PATH: /mcp
+if defined I_HTTP_TOKEN goto :info_token_set
+echo [INFO] DB_HTTP_TOKEN: ^(not set^)
+goto :info_token_tail
+:info_token_set
+echo [INFO] DB_HTTP_TOKEN: set
+:info_token_tail
+
+echo.
+echo === MCP client config: stdio ===
+echo {
+echo   "mcpServers": {
+echo     "!I_DISP_INST!": {
+echo       "command": "!I_ROOT!/scripts/mcp.bat",
+echo       "args": ["stdio"!I_STDIO_ARGS_EXTRA!]
+echo     }
+echo   }
+echo }
+
+echo.
+echo === MCP client config: HTTP ===
+echo {
+echo   "mcpServers": {
+echo     "!I_DISP_INST!_http": {
+echo       "type": "http",
+echo       "url": "http://!I_HTTP_ADDR!/mcp"
+if defined I_HTTP_TOKEN goto :info_http_auth
+echo     }
+goto :info_http_tail
+:info_http_auth
+echo       ,"headers": { "Authorization": "Bearer !I_HTTP_TOKEN!" }
+echo     }
+:info_http_tail
+echo   }
+echo }
+echo.
+set "I_START_INST=!INST!"
+set "I_START_INST=1"
+if defined INST set "I_START_INST=start !INST!"
+if not defined INST set "I_START_INST=start"
+echo Tip: start HTTP first: scripts\mcp.bat !I_START_INST!
+exit /b 0
+
 rem ---------------------------------------------------------------- helpers
+rem :resolve_env_file INST -> sets ENV_FILE (env file path) or exits 1 with error.
+:resolve_env_file
+set "ENV_FILE="
+set "RE_INST=%~1"
+if defined RE_INST (
+    set "RE_CAND=%SCRIPT_DIR%.env.!RE_INST!"
+) else (
+    set "RE_CAND=%SCRIPT_DIR%.env"
+)
+if exist "!RE_CAND!" set "ENV_FILE=!RE_CAND!"
+rem Named instance must have its own .env.<name>; do NOT fall back to .env.example.
+if not defined ENV_FILE if not defined RE_INST if exist "%SCRIPT_DIR%.env.example" set "ENV_FILE=%SCRIPT_DIR%.env.example"
+if not defined ENV_FILE (
+    if defined RE_INST (
+        echo [ERROR] Config "!RE_CAND!" not found. Create it: mcp.bat add !RE_INST! 1>&2
+    ) else (
+        echo [ERROR] Neither "%SCRIPT_DIR%.env" nor ".env.example" was found. Create one: mcp.bat add ^<name^> 1>&2
+    )
+    exit /b 1
+)
+exit /b 0
+
+rem :info_read_env FILE -> reads a few keys from FILE into I_* variables (quotes stripped, last value wins).
+:info_read_env
+set "IRE_FILE=%~1"
+for /f "usebackq tokens=1,* delims==" %%a in ("!IRE_FILE!") do call :info_assign "%%a" "%%b"
+exit /b 0
+
+rem :info_normalize_type TYPE -> sets I_NORM (dm / mysql / postgres / oracle / sqlite; unknown kept as-is)
+:info_normalize_type
+set "I_NORM=%~1"
+if /i "!I_NORM!"=="dameng" set "I_NORM=dm"
+if /i "!I_NORM!"=="mysql" set "I_NORM=mysql"
+if /i "!I_NORM!"=="postgresql" set "I_NORM=postgres"
+if /i "!I_NORM!"=="ora" set "I_NORM=oracle"
+if /i "!I_NORM!"=="orcl" set "I_NORM=oracle"
+if /i "!I_NORM!"=="sqlite3" set "I_NORM=sqlite"
+if /i "!I_NORM!"=="dm" set "I_NORM=dm"
+if /i "!I_NORM!"=="postgres" set "I_NORM=postgres"
+if /i "!I_NORM!"=="oracle" set "I_NORM=oracle"
+if /i "!I_NORM!"=="sqlite" set "I_NORM=sqlite"
+if /i "!I_NORM!"=="mysql" set "I_NORM=mysql"
+exit /b 0
+
+:info_assign
+set "IA_K=%~1"
+set "IA_V=%~2"
+rem trim leading spaces of value
+for /f "tokens=* delims= " %%x in ("!IA_V!") do set "IA_V=%%x"
+rem strip adjacent matching double quotes (enabled only when value has quotes)
+set "IA_VHASQ="
+if defined IA_V if not "!IA_V:~0,1!"=="!IA_V:~-1!" set "IA_VHASQ=1"
+if defined IA_VHASQ for /f "delims=" %%x in ("!IA_V!") do set "IA_V=%%~x"
+if /i "!IA_K!"=="DB_TYPE" set "I_DB_TYPE=!IA_V!"
+if /i "!IA_K!"=="DB_HOST" set "I_DB_HOST=!IA_V!"
+if /i "!IA_K!"=="DB_PORT" set "I_DB_PORT=!IA_V!"
+if /i "!IA_K!"=="DB_SCHEMA" set "I_DB_SCHEMA=!IA_V!"
+if /i "!IA_K!"=="DB_HTTP_ADDR" set "I_HTTP_ADDR=!IA_V!"
+if /i "!IA_K!"=="DB_HTTP_TOKEN" set "I_HTTP_TOKEN=!IA_V!"
+if /i "!IA_K!"=="DB_READ_ONLY" set "I_READ_ONLY=!IA_V!"
+exit /b 0
+
 :check_bin
 if exist "%EXE%" exit /b 0
 echo [ERROR] Not found binary "%EXE%". 1>&2
