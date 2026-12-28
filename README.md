@@ -13,7 +13,7 @@ We recommend downloading the archive for your platform (Windows / Linux / macOS)
 > ```
 > <any directory>/
 > ├── bin/universal-db-mcp.exe    (bin/universal-db-mcp on Linux/macOS)
-> └── scripts/ (start-http/start-stdio/stop-http, start-all/stop-all, add-env scripts and .env.example)
+> └── scripts/ (mcp.bat / mcp.sh unified launcher and .env.example)
 > ```
 >
 > If you only have the binary without this directory layout, the scripts cannot find it; in that case skip the scripts, **run the binary directly and configure it via environment variables or `--env-file`** (see "Environment Variables" and "MCP Client Configuration" below). You can also point the scripts at an explicit binary path via the `UNIVERSAL_DB_MCP_BIN` environment variable.
@@ -60,7 +60,7 @@ All variables use the `DB_*` prefix (when `DB_TYPE` is unset, the server runs in
 | `DB_READ_ONLY` | Read-only mode (true/false) | No | false |
 | `DB_LOG_LEVEL` | Log level (DEBUG/INFO/WARNING/ERROR) | No | INFO |
 | `DB_SQL_FILE_ALLOWED_DIRS` | Directories where `execute_sql_file` may read SQL files; separate multiple directories with the OS path separator: `;` on Windows, `:` on Linux/macOS (`;` is also accepted on Linux/macOS) | No | current working directory |
-| `DB_TRANSPORT` | Transport: `stdio` or `http`; takes effect when running the binary directly with `--env-file`; the `start-http`/`start-stdio` scripts override it with `--transport` | No | stdio |
+| `DB_TRANSPORT` | Transport: `stdio` or `http`; takes effect when running the binary directly with `--env-file`; the `start`/`stdio` subcommands of `mcp.bat`/`mcp.sh` override it with `--transport` | No | stdio |
 | `DB_HTTP_ADDR` | HTTP listen address | No | `127.0.0.1:18765` |
 | `DB_HTTP_TOKEN` | Bearer token for HTTP mode; required when listening on a non-loopback address | No | empty (no token allowed only on loopback) |
 | `DB_MAX_QUERY_ROWS` | Maximum rows returned per query | No | 1000 |
@@ -95,7 +95,7 @@ Three common ways to run it:
 
 1. **Binary + config file**: `universal-db-mcp --env-file scripts/.env`. Putting `DB_TRANSPORT=http` (plus `DB_HTTP_ADDR`, `DB_HTTP_TOKEN`, etc.) in `.env` starts HTTP mode without passing `--transport`; `DB_TRANSPORT=stdio` or omitting it runs in stdio mode.
 2. **Binary + environment variables**: configure via `DB_*` environment variables and override with `--transport` / `--addr` when needed.
-3. **Using the `scripts/` launch scripts**: `start-http` passes `--transport http` explicitly and `start-stdio` passes `--transport stdio`, so the mode is fixed by the script name and overrides `DB_TRANSPORT` in `.env`; the scripts read `.env` or `.env.<instance>` by instance name.
+3. **Using the `scripts/` launcher**: the `start` subcommand of `mcp.bat`/`mcp.sh` passes `--transport http` explicitly and `stdio` passes `--transport stdio`, so the mode is fixed by the subcommand and overrides `DB_TRANSPORT` in `.env`; `start`/`stop`/`stdio` read `.env` or `.env.<instance>` by instance name.
 
 ## MCP Client Configuration (stdio, recommended)
 
@@ -243,7 +243,7 @@ Notes:
 
 - When the server sets `DB_HTTP_TOKEN`, clients **must** send `Authorization: Bearer <token>` in the request header, otherwise they get `401`; when no token is set (only recommended when listening on `127.0.0.1`), `headers` can be omitted;
 - If the listen address changes (e.g. `--addr 0.0.0.0:18765` or `DB_HTTP_ADDR`), replace `127.0.0.1` in the client `url` with a reachable host; the path is always `/mcp`;
-- Start the service first (use `scripts/start-http.bat` / `start-http.sh` for background mode), then connect from the client; each client session (`Mcp-Session-Id`) maintains its own current schema;
+- Start the service first (use `scripts/mcp.bat start` / `bash mcp.sh start` for background mode), then connect from the client; each client session (`Mcp-Session-Id`) maintains its own current schema;
 - Field names may differ between clients (some use `url`, others `serverUrl`/`httpUrl`); the above are common forms, refer to your client's documentation.
 
 You can also load environment variables from a `.env` file with `--env-file` (existing system environment variables take precedence and are not overwritten):
@@ -262,95 +262,114 @@ universal-db-mcp --transport http --background --env-file scripts/.env --log-fil
 
 - Windows uses `HideWindow` to hide the window, Linux/macOS uses `setsid` to detach from the terminal session; the parent process prints the startup result and returns immediately;
 - `--background` is valid only in HTTP mode (stdio mode needs stdin/stdout to communicate with the MCP client);
-- To stop the background service: run `scripts/stop-http.bat` on Windows or `scripts/stop-http.sh` on Linux/macOS (stops by the pid file first, then falls back to matching the command line).
+- To stop the background service: run `scripts/mcp.bat stop` on Windows (`stop --all` stops everything) or `bash mcp.sh stop` on Linux/macOS (stops by the pid file first, then falls back to matching the command line).
 
 ## Launch Scripts (scripts/)
 
 > **Note**: the scripts locate the binary by relative path (`bin/universal-db-mcp.exe` sibling to `scripts/`), and by default read `.env` in the same directory as `scripts/`. Before using the scripts, make sure you have downloaded the binary and kept the `bin/` and `scripts/` sibling layout; if you only have the binary file, the scripts cannot be used — run the binary directly and configure it via environment variables or `--env-file`.
 
-The `scripts/` directory provides launch scripts for each OS. Database and other parameters go in `scripts/.env` (first time: copy `.env.example` to `.env` and edit):
+The `scripts/` directory provides a single unified entry point: `scripts/mcp.bat` on Windows and `scripts/mcp.sh` on Linux / macOS (both accept the same commands). Database and other parameters go in `scripts/.env` (first time: copy `.env.example` to `.env` and edit, or create one with `mcp.bat add <name>`). All subcommands (including `add`) are implemented inside `mcp.bat` / `mcp.sh` themselves (no PowerShell dependency).
 
-| File | OS | Description |
-| --- | --- | --- |
-| `scripts/start-http.bat` | Windows | Start HTTP mode in the background (no window), logs to `scripts/universal-db-mcp.log`; add `--foreground` to run in the foreground |
-| `scripts/stop-http.bat` | Windows | Stop the background service started by start-http.bat |
-| `scripts/start-all.bat` | Windows | Start every environment in `scripts/` (`.env` and `.env.<name>`) |
-| `scripts/stop-all.bat` | Windows | Stop every background instance (scans `universal-db-mcp*.pid`) |
-| `scripts/add-env.bat` (+ `add-env.ps1`) | Windows | Create `scripts/.env.<name>` from the template; `-i` for interactive setup |
-| `scripts/start-stdio.bat` | Windows | Start stdio mode; MCP client `command` can point directly to it; supports `[instance]` to select a config |
-| `scripts/start-http.sh` | Linux / macOS | Start HTTP mode in the background (detached from terminal); add `--foreground` to run in the foreground |
-| `scripts/stop-http.sh` | Linux / macOS | Stop the background service started by start-http.sh |
-| `scripts/start-all.sh` | Linux / macOS | Start every environment in `scripts/` (`.env` and `.env.<name>`) |
-| `scripts/stop-all.sh` | Linux / macOS | Stop every background instance (scans `universal-db-mcp*.pid`) |
-| `scripts/add-env.sh` | Linux / macOS | Create `scripts/.env.<name>` from the template; `-i` for interactive setup |
-| `scripts/start-stdio.sh` | Linux / macOS | Start stdio mode; supports `[instance]` to select a config |
-| `scripts/.env.example` | - | Config template with database connection, HTTP, read-only, timeout parameters and comments |
+**Running `mcp.bat` without arguments prints the usage.**
 
-The scripts look up configuration in the order `scripts/.env` → `scripts/.env.example` → system environment variables; `DB_HTTP_ADDR` defaults to `127.0.0.1:18765` when unset.
+| Command | Description |
+| --- | --- |
+| `mcp.bat start [instance] [--foreground]` | Start HTTP mode; no instance = default (`scripts/.env`, falls back to `.env.example`); with instance = `scripts/.env.<name>`; runs in background (no window, log to `scripts/universal-db-mcp[-<name>].log`); `--foreground` runs in foreground |
+| `mcp.bat start --all [--foreground]` | Start `scripts/.env` and every `scripts/.env.<name>` (excludes `.env.example`) |
+| `mcp.bat stop [instance]` | Stop a background HTTP instance (default or named); `stop --all` stops every instance |
+| `mcp.bat stdio [instance] [--flags]` | Start stdio mode (for MCP client `command`); `instance` is optional |
+| `mcp.bat add <instance> [-i]` | Create `scripts/.env.<instance>` from `.env.example`; `-i` for interactive setup; auto-assigns a free HTTP port |
+| `mcp.bat -h` / `--help` / no args | Print usage |
 
-> **Transport is locked by the script**: `start-http` passes `--transport http` explicitly and `start-stdio` passes `--transport stdio` explicitly, both overriding `DB_TRANSPORT` in `.env`. So even if `.env` says `DB_TRANSPORT=http`, running `start-stdio` still starts in stdio mode (and vice versa). `DB_TRANSPORT` only takes effect when running the binary directly with `--env-file` (without scripts and without `--transport`).
+```bat
+scripts\mcp.bat                      :: no args: print usage
+scripts\mcp.bat start                :: default instance, start HTTP in background
+scripts\mcp.bat start work2          :: named instance (reads scripts\.env.work2)
+scripts\mcp.bat start --all          :: start every environment
+scripts\mcp.bat stop work2           :: stop work2
+scripts\mcp.bat stop --all           :: stop every instance
+scripts\mcp.bat stdio work2          :: stdio mode (for MCP clients)
+scripts\mcp.bat add work2            :: create scripts\.env.work2 (auto-assigned port)
+scripts\mcp.bat add work3 -i         :: interactive creation
+```
+
+```bash
+bash mcp.sh                           # no args: print usage
+bash mcp.sh start                     # default instance, start HTTP in background
+bash mcp.sh start work2               # named instance (reads scripts/.env.work2)
+bash mcp.sh start --all               # start every environment
+bash mcp.sh stop work2                # stop work2
+bash mcp.sh stop --all                # stop every instance
+bash mcp.sh stdio work2               # stdio mode
+bash mcp.sh add work2                 # create scripts/.env.work2 (auto-assigned port)
+bash mcp.sh add work3 -i              # interactive creation
+```
+
+Configuration is looked up in the order `scripts/.env` -> `scripts/.env.example` -> system environment variables; `DB_HTTP_ADDR` defaults to `127.0.0.1:18765` when unset.
+
+> **Transport is locked by the command**: `start` passes `--transport http` explicitly and `stdio` passes `--transport stdio` explicitly, both overriding `DB_TRANSPORT` in `.env`. So even if `.env` says `DB_TRANSPORT=http`, running `mcp.bat stdio` still starts in stdio mode (and vice versa). `DB_TRANSPORT` only takes effect when running the binary directly with `--env-file` (without scripts and without `--transport`).
 
 ### Multiple Instances / Multiple Configs
 
-Both HTTP and stdio scripts support selecting different `.env.<name>` config files by instance name (config name).
+`start` / `stop` / `stdio` all support selecting different `.env.<name>` config files by instance name (config name).
 
 #### Quick environment creation and batch start/stop
 
-Instead of manually copying `.env.example` and renaming it, use `add-env` to create a named config. It copies the template and **auto-assigns a free HTTP port** (scans existing `.env*` files and currently listening ports, starting from 18765).
+Instead of manually copying `.env.example` and renaming it, use `add` to create a named config. It copies the template and **auto-assigns a free HTTP port** (scans existing `.env*` files and currently listening ports, starting from 18765).
 
 ```bat
-scripts\add-env.bat work2          :: copy template -> scripts\.env.work2, DB_HTTP_ADDR auto-assigned
-scripts\add-env.bat work3 -i       :: interactive: prompts for DB_TYPE/DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_SCHEMA/DB_HTTP_ADDR/DB_HTTP_TOKEN/DB_READ_ONLY
+scripts\mcp.bat add work2          :: copy template -> scripts\.env.work2, DB_HTTP_ADDR auto-assigned
+scripts\mcp.bat add work3 -i       :: interactive: prompts for DB_TYPE/DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_SCHEMA/DB_HTTP_ADDR/DB_HTTP_TOKEN/DB_READ_ONLY
 ```
 
 ```bash
-bash add-env.sh work2              # copy template -> scripts/.env.work2, DB_HTTP_ADDR auto-assigned
-bash add-env.sh work3 -i           # interactive setup (Enter accepts the default shown in brackets)
+bash mcp.sh add work2              # copy template -> scripts/.env.work2, DB_HTTP_ADDR auto-assigned
+bash mcp.sh add work3 -i           # interactive setup (Enter accepts the default shown in brackets)
 ```
 
-After creation, edit the database fields in `scripts/.env.<name>` (or use `-i` to fill them while creating), then use batch scripts to start/stop all environments at once:
+After creation, edit the database fields in `scripts/.env.<name>` (or use `-i` to fill them while creating), then start/stop all environments at once with `start --all` / `stop --all`:
 
 ```bat
-scripts\start-all.bat              :: starts scripts\.env and every scripts\.env.<name> (excludes .env.example)
-scripts\stop-all.bat               :: stops all instances found via universal-db-mcp*.pid
+scripts\mcp.bat start --all        :: starts scripts\.env and every scripts\.env.<name> (excludes .env.example)
+scripts\mcp.bat stop --all         :: stops all instances found via universal-db-mcp*.pid
 ```
 
 ```bash
-bash start-all.sh                  # starts scripts/.env and every scripts/.env.<name>
-bash stop-all.sh                   # stops all instances found via universal-db-mcp*.pid
+bash mcp.sh start --all            # starts scripts/.env and every scripts/.env.<name>
+bash mcp.sh stop --all             # stops all instances found via universal-db-mcp*.pid
 ```
 
 Notes:
-- `add-env` refuses to overwrite an existing `.env.<name>`;
-- `start-all` / `stop-all` apply to **HTTP mode only** (stdio has no port or long-running process — the MCP client launches it on demand — so it cannot be batch-started/stopped; for multiple stdio environments, configure one `command` entry per `<name>` in the MCP client);
-- `start-all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
-- `stop-all` only stops instances started from this `scripts/` directory (via its pid files).
+- `add` refuses to overwrite an existing `.env.<name>`;
+- `start --all` / `stop --all` apply to **HTTP mode only** (stdio has no port or long-running process — the MCP client launches it on demand — so it cannot be batch-started/stopped; for multiple stdio environments, configure one `command` entry per `<name>` in the MCP client);
+- `start --all` starts each config by its instance name; a failure in one does not stop the others and a summary (`Started / Failed`) is printed;
+- `stop --all` only stops instances started from this `scripts/` directory (via its pid files).
 
 **HTTP mode** — named instances get their own config, log and pid file:
 
 ```bat
-scripts\start-http.bat            :: default instance, reads scripts\.env, default log/pid names
-scripts\start-http.bat work2      :: named instance, reads scripts\.env.work2, log universal-db-mcp-work2.log / pid .pid
-scripts\stop-http.bat work2       :: stops only the work2 instance
+scripts\mcp.bat start              :: default instance, reads scripts\.env, default log/pid names
+scripts\mcp.bat start work2        :: named instance, reads scripts\.env.work2, log universal-db-mcp-work2.log / pid .pid
+scripts\mcp.bat stop work2         :: stops only the work2 instance
 ```
 
 ```bash
-bash start-http.sh            # default instance
-bash start-http.sh work2      # named instance
-bash stop-http.sh work2       # stops only work2
+bash mcp.sh start             # default instance
+bash mcp.sh start work2       # named instance
+bash mcp.sh stop work2        # stops only work2
 ```
 
 **stdio mode** — selects a different config file by instance name (no log/pid files in stdio mode):
 
 ```bat
-rem Point the MCP client command to the script and pass the instance name in args
-scripts\start-stdio.bat            :: default instance, reads scripts\.env (falls back to .env.example)
-scripts\start-stdio.bat work2      :: named instance, reads scripts\.env.work2
+rem Point the MCP client command to mcp.bat and pass the instance name in args
+scripts\mcp.bat stdio            :: default instance, reads scripts\.env (falls back to .env.example)
+scripts\mcp.bat stdio work2      :: named instance, reads scripts\.env.work2
 ```
 
 ```bash
-bash start-stdio.sh            # default instance
-bash start-stdio.sh work2      # named instance
+bash mcp.sh stdio            # default instance
+bash mcp.sh stdio work2      # named instance
 ```
 
 In an MCP client (stdio), configure one entry per environment, for example:
@@ -359,11 +378,12 @@ In an MCP client (stdio), configure one entry per environment, for example:
 {
   "mcpServers": {
     "dm_default": {
-      "command": "scripts\\start-stdio.bat"
+      "command": "scripts\\mcp.bat",
+      "args": ["stdio"]
     },
     "dm_work2": {
-      "command": "scripts\\start-stdio.bat",
-      "args": ["work2"]
+      "command": "scripts\\mcp.bat",
+      "args": ["stdio", "work2"]
     }
   }
 }
@@ -371,8 +391,8 @@ In an MCP client (stdio), configure one entry per environment, for example:
 
 Rules:
 
-- A named instance reads only `scripts/.env.<name>` (e.g. `.env.work2`); if the file is missing it errors out and does **not** fall back to `.env.example`; copy from `.env.example` and edit as needed;
-- The default instance (no name) looks up config in the order `scripts/.env` → `scripts/.env.example` → system environment variables;
+- A named instance reads only `scripts/.env.<name>` (e.g. `.env.work2`); if the file is missing it errors out and does **not** fall back to `.env.example`; create it with `mcp.bat add <name>`;
+- The default instance (no name) looks up config in the order `scripts/.env` -> `scripts/.env.example` -> system environment variables;
 - HTTP generates a separate `universal-db-mcp-<name>.log` and `.pid` for each instance; without a name the default file names are used;
 - Two HTTP instances cannot listen on the same port; if they share a port, the later one logs "port already in use".
 
@@ -562,7 +582,7 @@ internal/store/        connection pools, session-level schema state, query and b
 internal/server/       implementation and registration of the 9 MCP tools
 internal/version/      version and service name constants
 internal/daemon/       HTTP background running (no window / detached terminal) and pid file handling
-scripts/               launch scripts per OS (start-http/start-stdio .bat/.sh), stop scripts, start-all/stop-all, add-env (multi-env helper) and .env.example
+scripts/               unified launcher mcp.bat / mcp.sh (start/stop/stdio/add subcommands) and .env.example
 bin/                   build output directory (not tracked; distributed via GitHub Releases or generated by local go build)
 ```
 
